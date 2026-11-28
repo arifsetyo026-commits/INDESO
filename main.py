@@ -5189,6 +5189,7 @@ def keuangan_ringkasan(periode: str, request: Request):
             "SELECT t.id, t.tanggal, t.jenis, k.nama AS kategori, t.jumlah, t.keterangan, t.dicatat_oleh, t.status "
             "FROM transaksi t JOIN kategori_kas k ON k.id = t.kategori_id ORDER BY t.id DESC LIMIT 8"
         ).fetchall()
+        estimasi = _estimasi_laba(conn, periode, ini, tren, piutang_periode[0])
     with db() as conn:
         tb = _buku_tertutup(conn, periode)
         abaikan = _kas_minus_diabaikan(conn)
@@ -5213,7 +5214,35 @@ def keuangan_ringkasan(periode: str, request: Request):
         "tanpa_nota": tanpa_nota,
         "pelanggan_berbayar": pelanggan_aktif,
         "transaksi_terbaru": [dict(r) for r in terbaru],
+        "estimasi": estimasi,
     }
+
+
+def _estimasi_laba(conn, periode: str, ini: dict, tren: list, belum_bayar: int) -> Optional[dict]:
+    """Perkiraan laba bersih akhir bulan BERJALAN (bulan lain: angka sebenarnya sudah final, tidak diperkirakan).
+    Pendapatan: yang sudah tercatat + tagihan bulan ini yang belum dibayar x kebiasaan bayar (porsi tagihan 3 bulan
+    terakhir yang lunas di bulan yang sama). Beban: yang sudah tercatat, atau rata-rata 3 bulan terakhir bila lebih
+    besar (beban rutin seperti bandwidth/komisi biasanya baru dicatat belakangan)."""
+    if periode != datetime.now().strftime("%Y-%m"):
+        return None
+    lalu = [r for r in tren if r["periode"] < periode][-3:]
+    beban_rata = round(sum(r["beban"] for r in lalu) / len(lalu)) if lalu else 0
+    total = lunas = 0
+    for r in lalu:
+        akhir = _batas_periode(r["periode"])[1]
+        t, l = conn.execute("SELECT COALESCE(SUM(jumlah), 0), COALESCE(SUM(CASE WHEN status = 'lunas' AND tgl_bayar < ? "
+                            "THEN jumlah END), 0) FROM tagihan WHERE periode = ?", (akhir, r["periode"])).fetchone()
+        total, lunas = total + t, lunas + l
+    tingkat = (lunas / total) if total else 1.0
+    pend = ini["pendapatan"] + round(belum_bayar * tingkat)
+    beban = max(ini["beban"], beban_rata)
+    hari = datetime.now().day
+    hari_bulan = (datetime.strptime(_batas_periode(periode)[1], "%Y-%m-%d") - timedelta(days=1)).day
+    return {"pendapatan": pend, "pendapatan_maks": ini["pendapatan"] + belum_bayar, "beban": beban,
+            "beban_tercatat": ini["beban"], "beban_rata_3_bulan": beban_rata, "tagihan_belum": belum_bayar,
+            "tingkat_bayar_persen": round(tingkat * 100), "ada_riwayat": bool(total),
+            "laba": pend - beban, "laba_maks": ini["pendapatan"] + belum_bayar - beban,
+            "hari_ke": hari, "hari_bulan": hari_bulan}
 
 
 

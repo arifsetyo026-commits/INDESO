@@ -2662,7 +2662,15 @@ async function muatRingkasanKu(){
   +kotakKu('Pendapatan',rp(d.pendapatan),selisih(d.pendapatan,d.bulan_lalu.pendapatan,true))
   +kotakKu('Beban',rp(d.beban),[d.penyusutan?'termasuk penyusutan '+rp(d.penyusutan)+' (bukan uang keluar)':'',selisih(d.beban,d.bulan_lalu.beban,false)].filter(Boolean).join(' · '))
   +kotakKu('Laba bersih',rp(d.laba),[selisih(d.laba,d.bulan_lalu.laba,true),d.penyusutan?'kinerja usaha, bukan saldo uang':''].filter(Boolean).join(' · '),d.laba<0?'#b42318':'#0b7a3b')
+  +(d.estimasi?kotakKu('Estimasi laba akhir bulan',rp(d.estimasi.laba),'bila semua tagihan lunas '+rp(d.estimasi.laba_maks),d.estimasi.laba<0?'#b42318':'#0b7a3b'):'')
   +kotakKu('Saldo kas akhir periode',rp(d.saldo_akhir),rincianKas(d),'',kelasKas(d.saldo_akhir))+'</div>';
+ if(d.estimasi){ const E=d.estimasi;
+  h+=`<details class="kuPanel" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:800;font-size:var(--fs-sm)">Estimasi laba bersih akhir ${esc(namaPeriode(ku.periode))}: <span style="color:${E.laba<0?'#b42318':'#0b7a3b'}">${rp(E.laba)}</span> <span class="plSub">(hari ke-${E.hari_ke} dari ${E.hari_bulan})</span></summary>
+   <div class="plSub" style="margin-top:6px;line-height:1.7">
+   Pendapatan tercatat ${rp(d.pendapatan)} + tagihan bulan ini yang belum dibayar ${rp(E.tagihan_belum)} × kebiasaan bayar ${E.tingkat_bayar_persen}%${E.ada_riwayat?' (3 bulan terakhir)':' (belum ada riwayat, dianggap semua lunas)'} = <b>${rp(E.pendapatan)}</b><br>
+   Beban: tercatat ${rp(E.beban_tercatat)}, rata-rata 3 bulan terakhir ${rp(E.beban_rata_3_bulan)} → dipakai yang lebih besar <b>${rp(E.beban)}</b><br>
+   Estimasi laba bersih <b>${rp(E.laba)}</b> · bila semua tagihan bulan ini lunas <b>${rp(E.laba_maks)}</b><br>
+   <i>Perkiraan, bukan angka resmi. Angka resmi tersedia saat tutup buku (Keuangan → Laporan).</i></div></details>`; }
  h+='<div class="kuSub">'
   +kotakKu('Tingkat penagihan bulan ini',tagihanPersen==null?'—':tagihanPersen+'%',rp(d.tagihan_periode.total-d.piutang_periode.total)+' dari '+rp(d.tagihan_periode.total))
   +kotakKu('Piutang usaha',rp(d.piutang_total.total),d.piutang_total.jumlah+' tagihan s/d bulan ini',d.piutang_total.total?'#b45309':'')
