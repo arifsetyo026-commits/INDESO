@@ -4768,3 +4768,22 @@ def test_bagi_hasil_wilayah(siap):
     assert d2.get(f"/api/wilayah/kas/setoran/{sid}/bukti").status_code == 200
     assert d2.get("/api/wilayah/keuangan").json()["kas"]["bagi_hasil"]["bulan"][-1]["bagian_admin"] > 0
     assert r2.get("/api/mitra/kas").status_code == 403                                 # rina bukan pemegang kas lagi
+
+
+def test_estimasi_laba_bulan_berjalan(siap):
+    """Estimasi laba akhir bulan berjalan: pendapatan tercatat + tagihan bulan ini yang belum dibayar x kebiasaan bayar,
+    beban = tercatat atau rata-rata 3 bulan terakhir (yang lebih besar). Bulan lain tidak diperkirakan."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    o.post(f"/api/tagihan/buat?periode={per}")
+    tg = o.get(f"/api/tagihan?periode={per}").json()["tagihan"]
+    o.post(f"/api/tagihan/{tg[0]['id']}/lunas")
+    r = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    e = r["estimasi"]
+    belum = sum(t["jumlah"] for t in tg[1:])
+    assert e["tagihan_belum"] == belum and e["pendapatan"] == r["pendapatan"] + round(belum * e["tingkat_bayar_persen"] / 100)
+    assert e["pendapatan_maks"] == r["pendapatan"] + belum and e["beban"] >= r["beban"]
+    assert e["laba"] == e["pendapatan"] - e["beban"] and e["laba_maks"] >= e["laba"]
+    lalu = main._geser_periode(per, -1)
+    assert o.get(f"/api/keuangan/ringkasan?periode={lalu}").json()["estimasi"] is None
