@@ -4787,3 +4787,30 @@ def test_estimasi_laba_bulan_berjalan(siap):
     assert e["laba"] == e["pendapatan"] - e["beban"] and e["laba_maks"] >= e["laba"]
     lalu = main._geser_periode(per, -1)
     assert o.get(f"/api/keuangan/ringkasan?periode={lalu}").json()["estimasi"] is None
+
+
+def test_kesehatan_keuangan(siap):
+    """Kesehatan finansial: kebutuhan kas aman = N bulan beban operasional + kewajiban 30 hari (utang jatuh tempo +
+    komisi belum dibayar). Status sehat/waspada/bahaya dari kas sekarang; daya tahan = (kas - kewajiban) / beban."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    main.CONFIG["KAS_CADANGAN_BULAN"] = 3
+    o.post(f"/api/tagihan/buat?periode={per}")
+    for t in o.get(f"/api/tagihan?periode={per}").json()["tagihan"]:
+        o.post(f"/api/tagihan/{t['id']}/lunas")
+    kat = o.get("/api/keuangan/kategori").json()["kategori"]
+    kel = next(x for x in kat if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"],
+                                                    "jumlah": 100000}).status_code == 200
+    tempo = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
+    assert k.post("/api/keuangan/utang", json={"tanggal": hari, "pemasok": "Toko A", "jumlah": 200000, "kategori_id": kel["id"],
+                                                "jatuh_tempo": tempo}).status_code == 200
+    h = o.get("/api/keuangan/kesehatan").json()
+    assert m.get("/api/keuangan/kesehatan").status_code == 403
+    assert h["utang_30"] == 200000 and h["kewajiban_30"] == h["utang_30"] + h["komisi_belum_dibayar"]
+    assert h["kebutuhan"] == 3 * h["beban_bulanan"] + h["kewajiban_30"] and h["minimum"] == h["beban_bulanan"] + h["kewajiban_30"]
+    harap = "sehat" if h["kas"] >= h["kebutuhan"] else ("waspada" if h["kas"] >= h["minimum"] else "bahaya")
+    assert h["status"] == harap and h["kurang"] == max(0, h["kebutuhan"] - h["kas"])
+    assert h["daya_tahan_bulan"] == round((h["kas"] - h["kewajiban_30"]) / h["beban_bulanan"], 1)
+    assert any("jatuh tempo 30 hari" in x for x in h["saran"])

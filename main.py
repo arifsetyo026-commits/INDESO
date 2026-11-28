@@ -250,6 +250,7 @@ CONFIG = {
     "KOMISI_MULAI": "",                 # YYYY-MM: komisi mitra dihitung mulai bulan ini (kosong = sejak data pertama)
     "BAGI_HASIL_MULAI": "2027-01",      # YYYY-MM: bagi hasil laba bersih wilayah berlaku mulai buku bulan ini
     "BAGI_HASIL_ADMIN_PERSEN": 40,      # bagian admin wilayah dari laba bersih (sisanya untuk Pusat)
+    "KAS_CADANGAN_BULAN": 3,            # kesehatan finansial: kas cadangan ideal = N bulan beban operasional
     "ONU_SANDI_ADMIN": "",              # password admin web ONU yang dipasang tombol "Amankan ONU" (rahasia)
     "BACKUP_HARI_KIRIM": 6,             # hari pengiriman mingguan: 0=Senin ... 6=Minggu
     # Database (kecil) dikirim ke Telegram TIAP HARI tanpa bunyi notifikasi, supaya bila VPS
@@ -3344,6 +3345,10 @@ _PENGATURAN = {
     "BAGI_HASIL_ADMIN_PERSEN": {"label": "Bagian admin wilayah dari laba bersih wilayah (%)", "tipe": "int",
                                 "min": 0, "max": 100, "owner": True,
                                 "bantuan": "Mis. 40 = admin wilayah 40%, Pusat 60%."},
+    "KAS_CADANGAN_BULAN": {"label": "Kas cadangan ideal (bulan beban operasional)", "tipe": "int", "min": 1, "max": 12,
+                           "owner": True,
+                           "bantuan": "Dipakai indikator Kesehatan finansial di Keuangan: kas aman = N bulan beban operasional "
+                                      "+ kewajiban 30 hari ke depan. Umumnya 3 bulan; lebih besar bila pemasukan tidak menentu."},
     "TELEGRAM_OWNER_CHAT_ID": {"label": "Chat ID tujuan laporan keuangan: grup internal owner dan/atau chat pribadi (pisahkan koma)",
                                "tipe": "teks", "pola": r"^\s*(-?\d{5,20}\s*(,\s*-?\d{5,20}\s*)*)?$", "owner": True,
                                "bantuan": "Grup: tambahkan bot ke grup internal owner, lalu kirim /id di grup itu "
@@ -5216,6 +5221,74 @@ def keuangan_ringkasan(periode: str, request: Request):
         "transaksi_terbaru": [dict(r) for r in terbaru],
         "estimasi": estimasi,
     }
+
+
+def _kesehatan_keuangan(conn) -> dict:
+    """Indikator kesehatan finansial seluruh usaha (hari ini).
+    Kebutuhan kas aman = KAS_CADANGAN_BULAN x beban operasional rata-rata 3 bulan terakhir (tanpa penyusutan: bukan
+    uang keluar) + kewajiban 30 hari ke depan (utang/cicilan jatuh tempo atau sudah lewat + komisi mitra belum dibayar).
+    Sehat: kas >= kebutuhan. Waspada: kas cukup untuk 1 bulan beban + kewajiban. Bahaya: kurang dari itu."""
+    sekarang = datetime.now()
+    hari, besok = sekarang.strftime("%Y-%m-%d"), (sekarang + timedelta(days=1)).strftime("%Y-%m-%d")
+    batas30 = (sekarang + timedelta(days=30)).strftime("%Y-%m-%d")
+    per = sekarang.strftime("%Y-%m")
+    kas = _saldo_kas_sampai(conn, besok)
+    bulan = [r for r in (_ringkas_periode(conn, _geser_periode(per, -i)) for i in (1, 2, 3)) if r["pendapatan"] or r["beban"]]
+    sumber = "3 bulan terakhir" if len(bulan) == 3 else (f"{len(bulan)} bulan terakhir" if bulan else "bulan ini")
+    if not bulan:
+        bulan = [_ringkas_periode(conn, per)]
+    n = len(bulan)
+    beban_kas = round(sum(b["beban"] - (b.get("penyusutan") or 0) for b in bulan) / n)
+    pendapatan = round(sum(b["pendapatan"] for b in bulan) / n)
+    laba = round(sum(b["laba"] for b in bulan) / n)
+    t_pend = sum(b["pendapatan"] for b in bulan)
+    margin = round(sum(b["laba"] for b in bulan) * 100 / t_pend) if t_pend else None
+    # kewajiban 30 hari: cicilan per jadwal; utang sekali bayar bila jatuh tempo <= 30 hari (atau tanpa tanggal)
+    utang30 = 0
+    for u in _daftar_utang(conn, hanya_belum=True):
+        if u.get("jadwal"):
+            utang30 += sum(c["sisa"] for c in u["jadwal"] if c["sisa"] > 0 and c["jatuh_tempo"] <= batas30)
+        elif u["sisa"] > 0 and (not u.get("jatuh_tempo") or u["jatuh_tempo"] <= batas30):
+            utang30 += u["sisa"]
+    komisi = _insentif_tertunggak(conn, _geser_periode(per, 1))["total"]
+    kewajiban = utang30 + komisi
+    target = max(1, min(12, int(CONFIG.get("KAS_CADANGAN_BULAN") or 3)))
+    kebutuhan = target * beban_kas + kewajiban
+    minimum = beban_kas + kewajiban
+    status = "sehat" if kas >= kebutuhan else ("waspada" if kas >= minimum else "bahaya")
+    daya_tahan = round((kas - kewajiban) / beban_kas, 1) if beban_kas > 0 else None
+    lalu = _geser_periode(per, -1)
+    tg = conn.execute("SELECT COALESCE(SUM(jumlah), 0), COALESCE(SUM(CASE WHEN status = 'lunas' THEN jumlah END), 0) "
+                      "FROM tagihan WHERE periode = ?", (lalu,)).fetchone()
+    macet = conn.execute("SELECT COALESCE(SUM(jumlah), 0), COUNT(DISTINCT username) FROM tagihan WHERE status = 'belum' "
+                         "AND periode <= ?", (_geser_periode(per, -2),)).fetchone()
+    kum = _ringkas_antara(conn, "0000-01-01", besok)
+    talangan = max(0, kum["talangan_masuk"] - kum["talangan_kembali"])
+    saran = []
+    if status != "sehat":
+        saran.append(f"Kumpulkan kas {_rp(max(0, kebutuhan - kas))} lagi untuk mencapai cadangan aman {target} bulan.")
+    if macet[0]:
+        saran.append(f"Tagih {macet[1]} pelanggan yang menunggak 2 bulan atau lebih ({_rp(macet[0])}).")
+    if margin is not None and margin < 20:
+        saran.append("Margin laba di bawah 20%: tinjau beban terbesar (bandwidth, material, komisi) atau harga paket.")
+    if laba < 0:
+        saran.append("Rata-rata usaha merugi: beban lebih besar dari pendapatan. Tunda belanja yang tidak mendesak.")
+    if utang30:
+        saran.append(f"Siapkan {_rp(utang30)} untuk utang/cicilan yang jatuh tempo 30 hari ke depan.")
+    return {"status": status, "kas": kas, "kebutuhan": kebutuhan, "minimum": minimum, "kurang": max(0, kebutuhan - kas),
+            "target_bulan": target, "beban_bulanan": beban_kas, "pendapatan_bulanan": pendapatan, "laba_bulanan": laba,
+            "dasar": sumber, "kewajiban_30": kewajiban, "utang_30": utang30, "komisi_belum_dibayar": komisi,
+            "daya_tahan_bulan": daya_tahan, "margin_persen": margin,
+            "penagihan_bulan_lalu": {"periode": lalu, "persen": round(tg[1] * 100 / tg[0]) if tg[0] else None},
+            "piutang_macet": {"total": macet[0], "pelanggan": macet[1]}, "talangan_pemilik": talangan,
+            "saran": saran, "per": hari}
+
+
+@app.get("/api/keuangan/kesehatan")
+def keuangan_kesehatan(request: Request):
+    _wajib_admin(request)
+    with db() as conn:
+        return _kesehatan_keuangan(conn)
 
 
 def _estimasi_laba(conn, periode: str, ini: dict, tren: list, belum_bayar: int) -> Optional[dict]:
