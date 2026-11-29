@@ -5713,6 +5713,17 @@ class UtangIn(BaseModel):
     cicilan: Optional[int] = None       # nominal per bulan (termasuk bunga/biaya)
     qty: Optional[float] = None
     satuan: Optional[str] = None
+    barang_id: Optional[int] = None     # pembelian material: langsung menambah stok barang warehouse ini (sebanyak qty)
+
+
+def _cek_barang_beli(d) -> None:
+    """Pembelian yang masuk stok warehouse wajib berupa pengeluaran dengan banyaknya barang."""
+    if d.barang_id is None:
+        return
+    if getattr(d, "jenis", "keluar") != "keluar":
+        raise HTTPException(status_code=400, detail="Yang bisa dimasukkan ke stok warehouse hanya pengeluaran (pembelian).")
+    if not d.qty or d.qty <= 0:
+        raise HTTPException(status_code=400, detail="Isi banyaknya barang yang dibeli supaya stok warehouse bertambah sejumlah itu.")
 
 
 class BayarUtangIn(BaseModel):
@@ -6063,6 +6074,7 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
     if d.metode_uang_muka not in _METODE:
         raise HTTPException(status_code=400, detail="Metode uang muka tidak valid.")
     d.qty, d.satuan = _cek_qty(d.qty, d.satuan)
+    _cek_barang_beli(d)
     jadwal, total = [], d.jumlah
     if d.tenor:
         if not 2 <= d.tenor <= 60:
@@ -6097,7 +6109,15 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
         if d.uang_muka:
             _catat_bayar_utang(conn, uid, BayarUtangIn(tanggal=d.tanggal, jumlah=d.uang_muka, metode=d.metode_uang_muka,
                                                        keterangan="Uang muka"), oleh)
+        stok = None
+        if d.barang_id is not None:      # harga barang = harga pokok (tanpa bunga cicilan) / banyaknya
+            _siapkan_gudang(conn)
+            stok = _gudang_masuk_pembelian(conn, d.barang_id, d.qty, d.jumlah, d.tanggal, oleh,
+                                           f"Pembelian kredit #U{uid} ({pemasok[:40]})", utang_id=uid)
         conn.commit()
+    if stok:
+        catat_aktivitas(_oleh(request), "gudang_masuk", f"{stok['nama']} +{_angka_stok(stok['jumlah'])} {stok['satuan']} dari "
+                        f"pembelian kredit #U{uid}, harga beli {_rp(stok['harga'])}/{stok['satuan']} · stok {_angka_stok(stok['stok'])}")
     catat_aktivitas(_oleh(request), "utang_catat",
                     f"#U{uid} {pemasok} {_rp(d.jumlah)} · {k['nama']} · {d.tanggal}"
                     + (f" · {_teks_qty(d.qty, d.satuan)}" if d.qty else "")
@@ -6105,7 +6125,7 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
                        f"bunga/biaya {_rp(total - d.jumlah)})" if jadwal else
                        (f" · jatuh tempo {d.jatuh_tempo}" if d.jatuh_tempo else ""))
                     + (f" · uang muka {_rp(d.uang_muka)}" if d.uang_muka else ""))
-    return {"id": uid, "total": total}
+    return {"id": uid, "total": total, "stok": stok}
 
 
 @app.post("/api/keuangan/utang/{uid}/bayar")
@@ -6151,6 +6171,8 @@ def keuangan_batal_utang(uid: int, d: BatalIn, request: Request):
         for t in bayar:
             _boleh_ubah_transaksi(request, t)
         _wajib_buku_terbuka(conn, u["tanggal"], *[t["tanggal"] for t in bayar])
+        _siapkan_gudang(conn)
+        _batal_masuk_pembelian(conn, _oleh(request), alasan, utang_id=uid)       # stok ikut kembali (ditolak bila terpakai)
         waktu = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         conn.execute("UPDATE utang SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
                      (_oleh(request), waktu, alasan[:300], uid))
@@ -6524,6 +6546,7 @@ class TransaksiIn(BaseModel):
     satuan: Optional[str] = None
     lokasi: Optional[int] = None        # kas wilayah tempat uang ini (kosong = Pusat)
     beban_lokasi: Optional[int] = None  # pengeluaran Pusat yang dibebankan ke wilayah ini (bagi hasil)
+    barang_id: Optional[int] = None     # pembelian material: langsung menambah stok barang warehouse ini (sebanyak qty)
 
 
 def _cek_beban_lokasi(conn, d: "TransaksiIn") -> Optional[int]:
@@ -6592,6 +6615,7 @@ def keuangan_tambah(d: TransaksiIn, request: Request):
             raise HTTPException(status_code=409, detail=f"Transaksi yang sama baru saja tercatat ({kembar['nomor']}). "
                                 "Bila memang ada dua transaksi kembar, tunggu 20 detik lalu simpan lagi.")
         beban_lokasi = _cek_beban_lokasi(conn, d)
+        _cek_barang_beli(d)
         cur = conn.execute(
             "INSERT INTO transaksi (tanggal, jenis, kategori_id, jumlah, metode, keterangan, dicatat_oleh, dicatat_pada, "
             "qty, satuan, lokasi, beban_lokasi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -6599,12 +6623,21 @@ def keuangan_tambah(d: TransaksiIn, request: Request):
              _oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), d.qty, d.satuan, d.lokasi, beban_lokasi),
         )
         nomor = _beri_nomor(conn, cur.lastrowid)
+        stok = None
+        if d.barang_id is not None:
+            _siapkan_gudang(conn)
+            stok = _gudang_masuk_pembelian(conn, d.barang_id, d.qty, d.jumlah, d.tanggal, _oleh(request),
+                                           f"Pembelian {nomor}", transaksi_id=cur.lastrowid)
         conn.commit()
+    if stok:
+        catat_aktivitas(_oleh(request), "gudang_masuk", f"{stok['nama']} +{_angka_stok(stok['jumlah'])} {stok['satuan']} dari "
+                        f"pembelian {nomor}, harga beli {_rp(stok['harga'])}/{stok['satuan']} (sebelumnya "
+                        f"{_rp(stok['harga_lama'])}) · stok {_angka_stok(stok['stok'])}")
     catat_aktivitas(_oleh(request), "kas_catat",
                     f"{nomor} {'masuk' if d.jenis == 'masuk' else 'keluar'} {_rp(d.jumlah)} · {kat} · {d.tanggal}"
                     + (f" · {_teks_qty(d.qty, d.satuan)}" if d.qty else "")
                     + (f" · {d.keterangan.strip()[:80]}" if d.keterangan and d.keterangan.strip() else ""))
-    return {"id": cur.lastrowid, "nomor": nomor}
+    return {"id": cur.lastrowid, "nomor": nomor, "stok": stok}
 
 
 def _boleh_ubah_transaksi(request: Request, t) -> None:
@@ -6636,6 +6669,17 @@ def keuangan_ubah(tid: int, d: TransaksiIn, request: Request):
         _boleh_ubah_transaksi(request, t)
         kat = _cek_transaksi(conn, d)
         _wajib_buku_terbuka(conn, t["tanggal"], d.tanggal)
+        _siapkan_gudang(conn)
+        masuk = conn.execute("SELECT id, barang_id, jumlah FROM gudang_mutasi WHERE transaksi_id = ? AND status = 'aktif'",
+                             (tid,)).fetchone()
+        if masuk and (d.barang_id != masuk["barang_id"] or abs((d.qty or 0) - masuk["jumlah"]) > 1e-9 or d.jenis != "keluar"):
+            raise HTTPException(status_code=400, detail="Pembelian ini sudah masuk stok warehouse: barang & banyaknya tidak bisa "
+                                                        "diubah. Batalkan transaksinya, lalu catat ulang.")
+        if not masuk and d.barang_id is not None:
+            raise HTTPException(status_code=400, detail="Transaksi lama tidak bisa dimasukkan ke stok lewat ubah. Catat barang "
+                                                        "masuknya di Warehouse → + Masuk.")
+        if masuk:
+            conn.execute("UPDATE gudang_mutasi SET harga_satuan = ? WHERE id = ?", (round(d.jumlah / masuk["jumlah"], 2), masuk["id"]))
         conn.execute(
             "UPDATE transaksi SET tanggal=?, jenis=?, kategori_id=?, jumlah=?, metode=?, keterangan=?, "
             "qty=?, satuan=?, lokasi=?, beban_lokasi=?, diubah_oleh=?, diubah_pada=? WHERE id=?",
@@ -6677,6 +6721,8 @@ def keuangan_batal(tid: int, d: BatalIn, request: Request):
             raise HTTPException(status_code=400, detail="Setoran voucher hotspot dibatalkan lewat menu Hotspot.")
         _boleh_ubah_transaksi(request, t)
         _wajib_buku_terbuka(conn, t["tanggal"])
+        _siapkan_gudang(conn)
+        _batal_masuk_pembelian(conn, _oleh(request), alasan, transaksi_id=tid)     # stok ikut kembali (ditolak bila terpakai)
         conn.execute("UPDATE transaksi SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
                      (_oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), alasan[:300], tid))
         conn.commit()
@@ -6686,9 +6732,11 @@ def keuangan_batal(tid: int, d: BatalIn, request: Request):
 
 def _query_transaksi(conn, periode: str, jenis: str, kategori_id: Optional[int], cari: str, batal: bool):
     awal, akhir = _batas_periode(periode)
+    _siapkan_gudang(conn)       # kolom barang_id dibaca dari gudang_mutasi (pembelian yang masuk stok)
     sql = ("SELECT t.id, t.tanggal, t.jenis, t.kategori_id, k.nama AS kategori, k.pengaruh_laba, t.jumlah, t.metode, "
            "t.keterangan, t.dicatat_oleh, t.dicatat_pada, t.diubah_oleh, t.diubah_pada, t.status, "
            "t.batal_oleh, t.batal_pada, t.batal_alasan, t.utang_id, t.insentif_periode, t.qty, t.satuan, t.nomor, t.lokasi, t.beban_lokasi, "
+           "(SELECT m.barang_id FROM gudang_mutasi m WHERE m.transaksi_id = t.id AND m.status = 'aktif') AS barang_id, "
            "(SELECT u.pemasok FROM utang u WHERE u.id = t.utang_id) AS pemasok "
            "FROM transaksi t JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.tanggal >= ? AND t.tanggal < ?")
     arg: list = [awal, akhir]
@@ -13926,6 +13974,7 @@ app.include_router(_router_qris_bayar)
 # Warehouse (gudang) & permintaan material — dipindah ke indeso/gudang.py (dimuat paling akhir: modul itu memakai pembantu di atas).
 from indeso.gudang import router as _router_gudang  # noqa: E402
 from indeso.gudang import _siapkan_gudang, _siapkan_material, _SQL_STOK, _stok_barang, _gudang_keluar, _kabar_stok_menipis, _versi_gudang  # noqa: E402,F401
+from indeso.gudang import _gudang_masuk_pembelian, _batal_masuk_pembelian  # noqa: E402,F401
 app.include_router(_router_gudang)
 
 

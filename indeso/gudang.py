@@ -44,6 +44,11 @@ def _siapkan_gudang(conn) -> None:
         conn.execute("ALTER TABLE gudang_mutasi ADD COLUMN harga_satuan REAL")
     if "pemasangan_id" not in kolom:
         conn.execute("ALTER TABLE gudang_mutasi ADD COLUMN pemasangan_id INTEGER")
+    # Barang masuk dari pembelian yang dicatat di Keuangan (tunai: transaksi_id, kredit: utang_id); ikut batal bila
+    # transaksinya dibatalkan.
+    for kol in ("transaksi_id", "utang_id"):
+        if kol not in kolom:
+            conn.execute(f"ALTER TABLE gudang_mutasi ADD COLUMN {kol} INTEGER")
     # Wilayah tujuan material yang dikirim lewat permintaan material (#M): beban operasional wilayah itu (bagi hasil).
     if "lokasi_tujuan" not in kolom:
         conn.execute("ALTER TABLE gudang_mutasi ADD COLUMN lokasi_tujuan INTEGER")
@@ -115,6 +120,43 @@ def _gudang_keluar(conn, item: list, username: Optional[str], oleh: str, tanggal
                      (h["barang_id"], tanggal, "keluar", h["jumlah"], username, keterangan, oleh, sekarang,
                       h["harga_satuan"], pemasangan_id, lokasi_tujuan))
     return hasil
+
+
+def _gudang_masuk_pembelian(conn, barang_id: int, qty: float, total_harga: int, tanggal: str, oleh: str, keterangan: str,
+                            transaksi_id: Optional[int] = None, utang_id: Optional[int] = None) -> dict:
+    """Pembelian material yang dicatat di Keuangan langsung menambah stok. Harga beli per satuan (total / banyaknya)
+    disimpan di catatan masuk dan menjadi harga barang terbaru (dipakai biaya material pemasangan & bagi hasil)."""
+    b = conn.execute("SELECT * FROM gudang_barang WHERE id = ?", (barang_id,)).fetchone()
+    if not b or not b["aktif"]:
+        raise HTTPException(status_code=404, detail="Barang warehouse tidak ditemukan atau sudah tidak dipakai.")
+    jumlah = _cek_jumlah_gudang(qty)
+    harga = round(total_harga / jumlah, 2)
+    sekarang = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute("INSERT INTO gudang_mutasi (barang_id, tanggal, jenis, jumlah, keterangan, oleh, dicatat_pada, harga_satuan, "
+                 "transaksi_id, utang_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                 (barang_id, tanggal, "masuk", jumlah, keterangan, oleh, sekarang, harga, transaksi_id, utang_id))
+    conn.execute("UPDATE gudang_barang SET harga = ?, diubah_pada = ? WHERE id = ?", (harga, sekarang, barang_id))
+    return {"barang_id": barang_id, "nama": b["nama"], "satuan": b["satuan"], "jumlah": jumlah,
+            "harga_lama": float(b["harga"] or 0), "harga": harga, "stok": round(_stok_barang(conn, barang_id), 2)}
+
+
+def _batal_masuk_pembelian(conn, oleh: str, alasan: str, transaksi_id: Optional[int] = None,
+                           utang_id: Optional[int] = None) -> list[dict]:
+    """Batalkan barang masuk milik pembelian yang dibatalkan. Ditolak bila barangnya sudah terpakai (stok jadi minus)."""
+    kol, nilai = ("transaksi_id", transaksi_id) if transaksi_id is not None else ("utang_id", utang_id)
+    rows = conn.execute(f"SELECT m.*, b.nama, b.satuan FROM gudang_mutasi m JOIN gudang_barang b ON b.id = m.barang_id "
+                        f"WHERE m.{kol} = ? AND m.status = 'aktif'", (nilai,)).fetchall()
+    for m in rows:
+        stok = _stok_barang(conn, m["barang_id"])
+        if stok - m["jumlah"] < -1e-9:
+            raise HTTPException(status_code=409, detail=f"Tidak bisa dibatalkan: {m['nama']} dari pembelian ini sudah terpakai "
+                                                        f"(stok tinggal {_angka_stok(stok)} {m['satuan']}, pembelian "
+                                                        f"{_angka_stok(m['jumlah'])}). Koreksi stoknya dulu lewat Hitung fisik.")
+    sekarang = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for m in rows:
+        conn.execute("UPDATE gudang_mutasi SET status='batal', batal_alasan=?, batal_oleh=?, batal_pada=? WHERE id=?",
+                     (f"Pembelian dibatalkan: {alasan[:150]}", oleh, sekarang, m["id"]))
+    return [dict(m) for m in rows]
 
 
 def _kabar_stok_menipis(hasil: list[dict]) -> None:
@@ -388,6 +430,9 @@ def gudang_batal_mutasi(mid: int, d: GudangBatalIn, request: Request):
         if m["pemasangan_id"]:
             raise HTTPException(status_code=409, detail=f"Catatan ini bagian dari Pemasangan #{m['pemasangan_id']}. "
                                                         "Batalkan lewat menu Pemasangan supaya rinciannya tetap utuh.")
+        if m["transaksi_id"] or m["utang_id"]:
+            raise HTTPException(status_code=409, detail="Catatan ini berasal dari pembelian di Keuangan. Batalkan "
+                                                        "transaksi pembeliannya supaya stok dan kas tetap cocok.")
         if request.state.peran != "owner":
             umur = datetime.now() - datetime.strptime(m["dicatat_pada"], "%Y-%m-%d %H:%M:%S")
             if m["oleh"] != inti._oleh(request) or umur > timedelta(hours=24):

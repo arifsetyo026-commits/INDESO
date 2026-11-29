@@ -4814,3 +4814,60 @@ def test_kesehatan_keuangan(siap):
     assert h["status"] == harap and h["kurang"] == max(0, h["kebutuhan"] - h["kas"])
     assert h["daya_tahan_bulan"] == round((h["kas"] - h["kewajiban_30"]) / h["beban_bulanan"], 1)
     assert any("jatuh tempo 30 hari" in x for x in h["saran"])
+
+
+def test_pembelian_material_masuk_stok(siap):
+    """Beli material (tunai/kredit) dengan pilihan barang warehouse: stok langsung bertambah, harga beli per satuan jadi
+    harga barang terbaru. Batal transaksi = stok kembali (ditolak bila sudah terpakai). Transaksi lama tidak tersentuh."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    kat = o.get("/api/keuangan/kategori").json()["kategori"]
+    kel = next(x for x in kat if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    msk = next(x for x in kat if x["jenis"] == "masuk" and not x.get("khusus"))
+    bid = o.post("/api/gudang/barang", json={"nama": "Dropcore", "satuan": "meter", "stok_awal": 100, "harga": 1000}).json()["id"]
+    stok = lambda: next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid)
+    # transaksi lama (tanpa barang) tetap seperti biasa, stok tidak berubah
+    lama = k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 50000,
+                                                   "qty": 50, "satuan": "meter"}).json()
+    assert lama["stok"] is None and stok()["stok"] == 100
+    # syarat: pengeluaran + banyaknya wajib
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 1000,
+                                                   "barang_id": bid}).status_code == 400
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "masuk", "kategori_id": msk["id"], "jumlah": 1000,
+                                                   "qty": 1, "barang_id": bid}).status_code == 400
+    # tunai: 200 meter Rp 260.000 → stok 300, harga 1.300
+    r = k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 260000,
+                                                "qty": 200, "satuan": "meter", "barang_id": bid})
+    assert r.status_code == 200, r.text
+    tid = r.json()["id"]
+    assert r.json()["stok"]["stok"] == 300 and stok()["stok"] == 300 and stok()["harga"] == 1300
+    mut = next(x for x in o.get("/api/gudang").json()["mutasi"] if x.get("transaksi_id") == tid)
+    assert mut["jenis"] == "masuk" and mut["harga_satuan"] == 1300 and r.json()["nomor"] in mut["keterangan"]
+    trx = next(t for t in o.get(f"/api/keuangan/transaksi?periode={hari[:7]}").json()["transaksi"] if t["id"] == tid)
+    assert trx["barang_id"] == bid
+    # catatan warehouse dari pembelian tidak bisa dibatalkan dari Warehouse
+    assert o.post(f"/api/gudang/mutasi/{mut['id']}/batal", json={"alasan": "salah"}).status_code == 409
+    # ubah: jumlah boleh (harga beli ikut), banyaknya tidak
+    dasar = {"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "satuan": "meter", "barang_id": bid}
+    assert o.put(f"/api/keuangan/transaksi/{tid}", json={**dasar, "jumlah": 260000, "qty": 150}).status_code == 400
+    assert o.put(f"/api/keuangan/transaksi/{tid}", json={**dasar, "jumlah": 240000, "qty": 200}).status_code == 200
+    mut = next(x for x in o.get("/api/gudang").json()["mutasi"] if x.get("transaksi_id") == tid)
+    assert mut["harga_satuan"] == 1200
+    # transaksi lama tidak bisa "dimasukkan" lewat ubah
+    assert o.put(f"/api/keuangan/transaksi/{lama['id']}", json={**dasar, "jumlah": 50000, "qty": 50}).status_code == 400
+    # kredit (barang lain) → stok bertambah, harga = pokok / qty
+    bid2 = o.post("/api/gudang/barang", json={"nama": "Patchcord", "satuan": "pcs", "stok_awal": 0}).json()["id"]
+    u = o.post("/api/keuangan/utang", json={"tanggal": hari, "pemasok": "Toko Fiber", "jumlah": 150000, "kategori_id": kel["id"],
+                                            "qty": 10, "satuan": "pcs", "barang_id": bid2})
+    assert u.status_code == 200, u.text
+    assert u.json()["stok"]["stok"] == 10
+    b2 = next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid2)
+    assert b2["stok"] == 10 and b2["harga"] == 15000
+    # batal kredit → stok kembali 0
+    assert o.post(f"/api/keuangan/utang/{u.json()['id']}/batal", json={"alasan": "salah input"}).status_code == 200
+    assert next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid2)["stok"] == 0
+    # stok sudah terpakai → batal pembelian ditolak, stok & kas aman
+    assert o.post("/api/gudang/pakai", json={"username": "server", "item": [{"barang_id": bid, "jumlah": 250}]}).status_code == 200
+    batal = o.post(f"/api/keuangan/transaksi/{tid}/batal", json={"alasan": "salah input"})
+    assert batal.status_code == 409 and "terpakai" in batal.json()["detail"]
+    assert stok()["stok"] == 50
