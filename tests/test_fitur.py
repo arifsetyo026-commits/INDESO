@@ -3940,7 +3940,7 @@ def test_komisi_susulan_pelanggan_telat(siap):
 
 def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     """Daftar mitra bulan X = hasil kerja X-1: pelanggan yang baru pasang di bulan X tetap tampil di daftar X (ditandai baru) tapi
-    bulan pertamanya masuk komisi X+1 (susulan, pelanggan baru). Yang bayar setelah komisi X final tetap tampil
+    tagihan bulan pertamanya TIDAK menghasilkan komisi (bukan susulan): komisinya mulai dari tagihan X+1. Yang bayar setelah komisi X final tetap tampil
     lunas tapi ditandai komisi bulan depan dan tidak dihitung di "sudah bayar", supaya angka = komisi."""
     main, o, k, m = siap
     ini = datetime.now().strftime("%Y-%m")
@@ -3957,7 +3957,7 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     assert neo["baru"] and neo["komisi_mulai"] == ini and not neo.get("komisi_bulan_depan")
     assert d["insentif"]["total"] == tarif                                  # hanya budi
     ins = lambda p: next(b for b in o.get("/api/keuangan/insentif").json()["rekap"] if b["periode"] == p)
-    assert ins(ini)["susulan"] == [{"nama": "Neo", "username": "neo", "periode": lalu, "baru": True}]
+    assert ins(ini)["susulan"] == []                                        # pelanggan baru bukan susulan
     # komisi lalu final, lalu ani bayar: tampil lunas "komisi bulan depan", tidak dihitung di komisi lalu
     o.post(f"/api/keuangan/insentif/{lalu}/kunci", json={})
     c = sqlite3.connect(main.CONFIG["BILLING_DB_PATH"]); c.execute("UPDATE komisi_kunci SET pada='2000-01-01 00:00:00'"); c.commit(); c.close()
@@ -3967,7 +3967,7 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     assert ani["status_bayar"] == "lunas" and ani["komisi_bulan_depan"]
     assert not next(p for p in d["pelanggan"] if p["username"] == "budi").get("komisi_bulan_depan")
     assert d["insentif"]["total"] == tarif
-    assert {x["username"] for x in ins(ini)["susulan"]} == {"neo", "ani"} and ins(ini)["terhitung"] == 2 * tarif
+    assert {x["username"] for x in ins(ini)["susulan"]} == {"ani"} and ins(ini)["terhitung"] == tarif
     import io, zipfile, re as _re
     lembar = zipfile.ZipFile(io.BytesIO(m.get(f"/api/mitra/ekspor?periode={lalu}").content)).read("xl/worksheets/sheet1.xml").decode()
     teks = " ".join(_re.findall(r"<t[^>]*>([^<]*)</t>", lembar))

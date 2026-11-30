@@ -7350,9 +7350,12 @@ def _komisi_susulan(conn, periode: str, lokasi: int) -> list[dict]:
             continue
         if k and any(x.get("username") == r["username"] and not x.get("susulan") for x in k[1]):
             continue                    # sudah dihitung di komisi bulannya sendiri (data lama)
-        # Pelanggan lama: susulan hanya bila dilunasi setelah komisi bulannya dikunci. Pelanggan baru (pasang di
-        # bulan tagihannya): bulan pertamanya selalu masuk komisi bulan berikutnya = hasil kerja bulan pasang.
-        if not baru and (not k or not r["waktu"] or r["waktu"] <= (k[0] or "")):
+        # Pelanggan baru (pasang di bulan tagihannya): tagihan bulan pertamanya TIDAK menghasilkan komisi (aturan
+        # owner) — komisinya mulai dari tagihan bulan berikutnya seperti pelanggan biasa, bukan susulan.
+        if baru:
+            continue
+        # Pelanggan lama: susulan hanya bila dilunasi setelah komisi bulannya dikunci.
+        if not k or not r["waktu"] or r["waktu"] <= (k[0] or ""):
             continue
         tujuan = _geser_periode(r["periode"], 1)
         while tujuan in kunci:
