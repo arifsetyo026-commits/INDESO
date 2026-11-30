@@ -7406,8 +7406,11 @@ def mitra_list_pelanggan(periode: str, request: Request):
         p = dict(r)
         tgl_pasang = p.pop("tgl_pasang", None)
         if tgl_pasang and tgl_pasang >= f"{periode}-01" and p["username"] not in dihitung:
-            continue        # pelanggan baru bulan ini: bukan hasil kerja bulan lalu, komisinya di bulan berikutnya
-        if p["status_bayar"] == "lunas" and not p["gratis"] and p["username"] not in dihitung:
+            # Pelanggan baru bulan ini tetap TAMPIL (supaya jumlahnya cocok dengan MikroTik), ditandai "baru":
+            # bukan hasil kerja bulan lalu, jadi komisinya baru dihitung bulan berikutnya.
+            p["baru"] = True
+            p["komisi_mulai"] = _geser_periode(periode, 1)
+        elif p["status_bayar"] == "lunas" and not p["gratis"] and p["username"] not in dihitung:
             p["komisi_bulan_depan"] = True      # dilunasi setelah komisi bulan ini final: masuk komisi bulan depan
         if p["gratis"] and p["insentif_gratis"]:
             p["status_bayar"], p["tgl_bayar"], p["jatuh_tempo"] = (
@@ -7498,24 +7501,29 @@ def mitra_ekspor(periode: str, request: Request):
              [f"Diekspor {datetime.now().strftime('%Y-%m-%d %H:%M')}"], [],
              ["No", "ID pelanggan", "Nama", "Username", "Paket", "Alamat", "No. HP", "Status bayar", "Tanggal bayar",
               "Jatuh tempo", "Keterangan"]]
-    lunas = belum = telat = 0
+    lunas = belum = telat = baru = 0
     # Hanya pelanggan yang punya tagihan bulan ini (lunas/belum), supaya jumlah barisnya sama dengan ringkasan
     # "sudah bayar + belum bayar" di HP mitra. Pelanggan gratis yang dihitung komisi sudah tampil lunas.
     ditagih = [p for p in d["pelanggan"] if p["status_bayar"] in ("lunas", "belum")]
     for i, p in enumerate(ditagih, 1):
-        if p["status_bayar"] == "lunas" and p.get("komisi_bulan_depan"):
+        if p["status_bayar"] == "lunas" and p.get("baru"):
+            status, baru = f"Lunas (pelanggan baru, komisi mulai {_nama_periode(p['komisi_mulai'])})", baru + 1
+        elif p["status_bayar"] == "lunas" and p.get("komisi_bulan_depan"):
             status, telat = "Lunas (bayar setelah komisi final, komisi bulan depan)", telat + 1
         elif p["status_bayar"] == "lunas":
             status, lunas = "Lunas", lunas + 1
         else:
             status, belum = ("Terlambat" if (p["jatuh_tempo"] or "") < hari else "Belum bayar"), belum + 1
-        ket = ", ".join(k for k, ya in (("Berhenti", p["status"] == "berhenti"), ("Isolir", p["terisolir"])) if ya)
+        ket = ", ".join(k for k, ya in (("Pelanggan baru", p.get("baru")), ("Berhenti", p["status"] == "berhenti"),
+                                        ("Isolir", p["terisolir"])) if ya)
         baris.append([i, p["id_pelanggan"], p["nama"], p["username"], p["paket"], p["alamat"], p["no_hp"], status,
                       p["tgl_bayar"] or "", p["jatuh_tempo"] or "", ket])
     awal_ringkas = len(baris) + 1
     baris += [[], ["Ringkasan"], ["Sudah bayar", lunas], ["Belum bayar", belum]]
     if telat:
         baris.append(["Bayar setelah komisi final (komisi bulan depan)", telat])
+    if baru:
+        baris.append(["Pelanggan baru sudah bayar (komisi mulai bulan depan)", baru])
     for x in ins.get("susulan", []):
         baris.append([f"Komisi susulan: {x['nama']}", f"{'pelanggan baru, ' if x['baru'] else ''}tagihan {_nama_periode(x['periode'])}"])
     baris += [

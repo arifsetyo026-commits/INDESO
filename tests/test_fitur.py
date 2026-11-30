@@ -3939,7 +3939,7 @@ def test_komisi_susulan_pelanggan_telat(siap):
 
 
 def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
-    """Daftar mitra bulan X = hasil kerja X-1: pelanggan yang baru pasang di bulan X tidak tampil di daftar X dan
+    """Daftar mitra bulan X = hasil kerja X-1: pelanggan yang baru pasang di bulan X tetap tampil di daftar X (ditandai baru) tapi
     bulan pertamanya masuk komisi X+1 (susulan, pelanggan baru). Yang bayar setelah komisi X final tetap tampil
     lunas tapi ditandai komisi bulan depan dan tidak dihitung di "sudah bayar", supaya angka = komisi."""
     main, o, k, m = siap
@@ -3953,7 +3953,8 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     o.post(f"/api/tagihan/{tid('neo', lalu)}/lunas")
     o.post(f"/api/tagihan/{tid('budi', lalu)}/lunas")
     d = m.get(f"/api/mitra/pelanggan?periode={lalu}").json()
-    assert "neo" not in {p["username"] for p in d["pelanggan"]}           # pelanggan baru tidak di daftar bulan pasang
+    neo = next(p for p in d["pelanggan"] if p["username"] == "neo")       # pelanggan baru tetap tampil, ditandai baru
+    assert neo["baru"] and neo["komisi_mulai"] == ini and not neo.get("komisi_bulan_depan")
     assert d["insentif"]["total"] == tarif                                  # hanya budi
     ins = lambda p: next(b for b in o.get("/api/keuangan/insentif").json()["rekap"] if b["periode"] == p)
     assert ins(ini)["susulan"] == [{"nama": "Neo", "username": "neo", "periode": lalu, "baru": True}]
@@ -3970,7 +3971,7 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     import io, zipfile, re as _re
     lembar = zipfile.ZipFile(io.BytesIO(m.get(f"/api/mitra/ekspor?periode={lalu}").content)).read("xl/worksheets/sheet1.xml").decode()
     teks = " ".join(_re.findall(r"<t[^>]*>([^<]*)</t>", lembar))
-    assert "Neo" not in teks and "komisi bulan depan" in teks
+    assert "Neo" in teks and "pelanggan baru, komisi mulai" in teks and "komisi bulan depan" in teks
 
 
 def test_mikrotik_per_lokasi_w2(siap, monkeypatch):
@@ -4871,3 +4872,18 @@ def test_pembelian_material_masuk_stok(siap):
     batal = o.post(f"/api/keuangan/transaksi/{tid}/batal", json={"alasan": "salah input"})
     assert batal.status_code == 409 and "terpakai" in batal.json()["detail"]
     assert stok()["stok"] == 50
+
+
+def test_mitra_pelanggan_baru_tetap_tampil(siap):
+    """Pelanggan yang dipasang bulan ini tetap tampil di daftar mitra (jumlah cocok dengan MikroTik), ditandai baru
+    dan komisinya mulai bulan depan; jumlah komisi bulan ini tidak berubah."""
+    main, o, k, m = siap
+    per = datetime.now().strftime("%Y-%m")
+    sebelum = o.get(f"/api/mitra/pelanggan?periode={per}").json()
+    assert o.post("/api/data-pelanggan", json={"username": "baru1", "nama": "Pelanggan Baru", "paket_id": 1, "koneksi": "ap",
+                                               "tgl_pasang": f"{per}-02", "tagih_bulan_ini": False}).status_code == 200
+    d = o.get(f"/api/mitra/pelanggan?periode={per}").json()
+    p = next(x for x in d["pelanggan"] if x["username"] == "baru1")
+    assert p["baru"] is True and p["komisi_mulai"] == main._geser_periode(per, 1)
+    assert len(d["pelanggan"]) == len(sebelum["pelanggan"]) + 1
+    assert d["insentif"]["total"] == sebelum["insentif"]["total"]
