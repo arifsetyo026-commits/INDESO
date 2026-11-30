@@ -387,6 +387,11 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
   <div style="display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px"><input id="kuQty" inputmode="decimal" placeholder="mis. 10" oninput="infoQty()"><input id="kuSatuan" list="kuSatuanList" placeholder="pcs" oninput="infoQty()"></div>
   <datalist id="kuSatuanList"><option>pcs</option><option>unit</option><option>meter</option><option>roll</option><option>box</option><option>set</option><option>paket</option><option>buah</option><option>lembar</option><option>liter</option><option>kg</option><option>bulan</option></datalist>
   <div class="plSub" id="kuQtyInfo" style="margin-top:4px"></div>
+  <div id="kuStokWrap" style="display:none">
+   <label>Masukkan ke stok warehouse</label>
+   <select id="kuBarang" onchange="pilihBarangKu()"></select>
+   <div class="plSub" id="kuBarangInfo" style="margin-top:4px">Pilih barangnya kalau ini pembelian material: stok warehouse langsung bertambah sebanyak jumlah di atas.</div>
+  </div>
  <label>Metode</label><select id="kuMetode" onchange="aturKredit()"><option value="tunai">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS / e-wallet</option><option value="lainnya">Lainnya</option><option value="kredit">Kredit (pembayaran ditangguhkan)</option></select>
  <div id="kuKreditWrap" style="display:none">
   <label>Pemasok / toko / perorangan</label><input id="kuPemasok" list="kuDaftarPemasok" autocomplete="off" placeholder="mis. Toko Fiber Jaya, Pak Budi, Shopee PayLater"><datalist id="kuDaftarPemasok"></datalist>
@@ -2658,6 +2663,7 @@ async function muatRingkasanKu(){
    +'<div class="plSub">Uang tidak mungkin minus, berarti ada uang masuk yang belum dicatat. Bila saat itu memakai <b>uang pribadi</b> untuk membayar keperluan usaha, catat <b>Penerimaan Kas → "Dana talangan pemilik (pinjaman)"</b> minimal '+rp(kurang)+(T.tanggal?' bertanggal '+esc(tglPanjang(T.tanggal))+' atau sebelumnya':'')+'. Saat usaha mengembalikannya, catat <b>Pengeluaran Kas → "Pengembalian dana talangan pemilik"</b>. Kemungkinan lain: penerimaan yang belum dicatat atau pengeluaran tercatat ganda.</div>'
    +(owner&&ku.periode<kuPeriodeIni()?`<div class="blAksi" style="justify-content:flex-start;margin-top:8px"><button class="btnS" onclick="abaikanKasMinus('${ku.periode}')">Abaikan peringatan s/d ${esc(namaPeriode(ku.periode))}</button></div>`:'')+'</div>'; }
  else if(d.kas_negatif_diabaikan&&owner) h+=`<div class="plSub" style="margin:-4px 0 10px">Peringatan kas minus s/d ${esc(namaPeriode(d.kas_minus_diabaikan_sampai))} diabaikan (catatan bulan lama). <a href="#" onclick="abaikanKasMinus('');return false">Tampilkan lagi</a></div>`;
+ if(ku.periode===kuPeriodeIni()) h+='<div id="kuSehat"></div>';
  h+='<div class="kuKpi">'
   +kotakKu('Pendapatan',rp(d.pendapatan),selisih(d.pendapatan,d.bulan_lalu.pendapatan,true))
   +kotakKu('Beban',rp(d.beban),[d.penyusutan?'termasuk penyusutan '+rp(d.penyusutan)+' (bukan uang keluar)':'',selisih(d.beban,d.bulan_lalu.beban,false)].filter(Boolean).join(' · '))
@@ -2699,7 +2705,7 @@ async function muatRingkasanKu(){
  const tn=d.tanpa_nota;
  if(tn&&tn.jumlah) h+=`<div class="kuPanel" style="margin-top:12px;border-color:#f3d48a"><h4>📎 ${tn.jumlah} pengeluaran ≥ ${rp(tn.batas)} belum dilengkapi bukti (nota) <span class="plSub">(total ${rp(tn.total)})</span></h4>`
   +tn.daftar.map(x=>`<div class="blRow"><div><div class="plName">${esc(x.kategori)} <span class="plSub">${esc(x.kode)}</span></div><div class="plSub">${esc(tglPendek(x.tanggal))} · ${esc(x.keterangan||'—')} · ${esc(x.dicatat_oleh)}</div></div><div class="blKanan"><div class="blAmt turun">−${rp(x.jumlah)}</div><div class="blAksi"><button class="btnS" onclick="tambahNota('${x.kode.startsWith('#U')?'utang':'transaksi'}',${x.id})">+ Nota</button></div></div></div>`).join('')+'</div>';
- el.innerHTML=h; pasangTipTren(d.tren);
+ el.innerHTML=h; pasangTipTren(d.tren); if($('kuSehat')) muatSehatKu();
 }
 async function tutupBuku(){
  const d=ku.data, tn=d.tanpa_nota;
@@ -2989,7 +2995,22 @@ function petunjukKat(){
 }
 function setFormJenis(j,pilih){ ku.formJenis=j; document.querySelectorAll('.kuJenis button').forEach(b=>b.classList.toggle('on',b.dataset.j===j));
  const opt=$('kuMetode').querySelector('option[value="kredit"]'); opt.hidden=j!=='keluar'||ku.edit!=null; if(opt.hidden&&$('kuMetode').value==='kredit') $('kuMetode').value='tunai';
- aturKredit(pilih); sinkronBebanKu(); }
+ aturKredit(pilih); sinkronBebanKu(); sinkronStokKu(); }
+// Pembelian material → langsung masuk stok warehouse (hanya pengeluaran baru; transaksi lama tidak diubah).
+async function isiBarangKu(pilih){
+ if(!ku.barang){ try{ const r=await fetch('/api/gudang?riwayat=1'); ku.barang=r.ok?(await r.json()).barang.filter(b=>b.aktif):[]; }catch(e){ ku.barang=[]; } }
+ $('kuBarang').innerHTML='<option value="">— tidak (bukan barang warehouse) —</option>'+ku.barang.map(b=>`<option value="${b.id}" ${b.id===pilih?'selected':''}>${esc(b.nama)} · stok ${Number(b.stok).toLocaleString('id-ID')} ${esc(b.satuan)}</option>`).join('');
+ sinkronStokKu();
+}
+function sinkronStokKu(){ const w=$('kuStokWrap'); if(!w) return; const terkunci=ku.edit!=null;
+ w.style.display=ku.formJenis==='keluar'&&(ku.barang||[]).length?'':'none'; if(ku.formJenis!=='keluar') $('kuBarang').value='';
+ $('kuBarang').disabled=terkunci; $('kuQty').disabled=terkunci&&!!$('kuBarang').value; infoBarangKu(); }
+function pilihBarangKu(){ const b=(ku.barang||[]).find(x=>String(x.id)===$('kuBarang').value); if(b){ $('kuSatuan').value=b.satuan; infoQty(); } infoBarangKu(); }
+function infoBarangKu(){ const el=$('kuBarangInfo'); if(!el) return; const b=(ku.barang||[]).find(x=>String(x.id)===$('kuBarang').value);
+ if(!b){ el.textContent='Pilih barangnya kalau ini pembelian material: stok warehouse langsung bertambah sebanyak jumlah di atas.'; return; }
+ if(ku.edit!=null){ el.textContent='Sudah masuk stok warehouse. Barang & banyaknya terkunci; untuk mengganti, hapus transaksinya lalu catat ulang.'; return; }
+ const q=bacaQty(), j=angka('kuJumlah');
+ el.textContent=q?('Stok '+b.nama+' bertambah '+teksQty(q,b.satuan)+' → '+teksQty(Number(b.stok)+q,b.satuan)+(j?(' · harga beli '+rp(Math.round(j/q))+'/'+b.satuan+' jadi harga barang'):'')):'Isi banyaknya barang yang dibeli.'; }
 // "Dibebankan ke wilayah" hanya untuk pengeluaran dari kas Pusat (pengeluaran kas wilayah sudah beban wilayahnya).
 function sinkronBebanKu(){ const w=$('kuBebanWrap'); if(!w) return; const boleh=ku.formJenis==='keluar'&&!$('kuKasLok').value&&(ku.lokasi||[]).length>1;
  w.style.display=boleh?'':'none'; if(!boleh) $('kuBebanLok').value=''; }
@@ -3043,6 +3064,7 @@ function teksQty(q,s){ return q?(Number(q).toLocaleString('id-ID',{maximumFracti
 function infoQty(){
  const q=bacaQty(), j=angka('kuJumlah'), s=$('kuSatuan').value.trim()||'pcs';
  $('kuQtyInfo').textContent=q&&j?('Harga satuan ± '+rp(Math.round(j/q))+' per '+s):(String($('kuQty').value).trim()&&!q?'Isi angka, mis. 10 atau 2,5':'');
+ infoBarangKu();
 }
 function resetFormKu(){
  $('kuQty').value=''; $('kuSatuan').value=''; $('kuQtyInfo').textContent='';
@@ -3052,7 +3074,7 @@ function resetFormKu(){
  $('kuTgl').value=new Date().toLocaleDateString('sv-SE'); $('kuTgl').max=new Date().toLocaleDateString('sv-SE');
  $('kuJumlah').value=''; $('kuKet').value=''; $('kuMetode').value='tunai';
  ku.notaBaru=[]; $('kuNotaBaru').innerHTML=''; $('kuNotaAda').innerHTML=''; $('kuNotaInput').value='';
- isiPilihanKasKu(null);
+ isiPilihanKasKu(null); ku.barang=null; $('kuQty').disabled=false; isiBarangKu(null);
 }
 // Pilihan kas (Pusat / kas wilayah) saat mencatat; hanya tampil bila ada lebih dari satu lokasi.
 async function isiPilihanKasKu(pilih,beban){
@@ -3068,7 +3090,7 @@ function editTransaksi(i){
  $('kuTgl').value=t.tanggal; $('kuJumlah').value=Number(t.jumlah).toLocaleString('id-ID'); $('kuMetode').value=t.metode; $('kuKet').value=t.keterangan||'';
  $('kuQty').value=t.qty?String(t.qty).replace('.',','):''; $('kuSatuan').value=t.qty?(t.satuan||'pcs'):''; infoQty();
  $('kuNotaAda').innerHTML=(t.nota||[]).map(n=>thumbNota(n,true)).join('');
- isiPilihanKasKu(t.lokasi??null,t.beban_lokasi??null);
+ isiPilihanKasKu(t.lokasi??null,t.beban_lokasi??null); isiBarangKu(t.barang_id??null);
 }
 // Tombol Simpan: dikunci selama proses (kirim data + unggah nota bisa beberapa detik) supaya
 // tidak tertekan dua kali dan tercatat dobel; pesan juga tampil tepat di atas tombol.
@@ -3081,14 +3103,15 @@ async function kirimTransaksi(btn){
 }
 async function simpanTransaksi(){
  if(ku.edit==null&&ku.formJenis==='keluar'&&$('kuMetode').value==='kredit') return simpanKredit();
- const body={tanggal:$('kuTgl').value,jenis:ku.formJenis,kategori_id:Number($('kuKat').value),jumlah:Number($('kuJumlah').value.replace(/\D/g,'')),metode:$('kuMetode').value,keterangan:$('kuKet').value.trim()||null,qty:bacaQty(),satuan:$('kuSatuan').value.trim()||null,lokasi:$('kuKasLok').value?Number($('kuKasLok').value):null,beban_lokasi:$('kuBebanLok').value?Number($('kuBebanLok').value):null};
+ const body={tanggal:$('kuTgl').value,jenis:ku.formJenis,kategori_id:Number($('kuKat').value),jumlah:Number($('kuJumlah').value.replace(/\D/g,'')),metode:$('kuMetode').value,keterangan:$('kuKet').value.trim()||null,qty:bacaQty(),satuan:$('kuSatuan').value.trim()||null,lokasi:$('kuKasLok').value?Number($('kuKasLok').value):null,beban_lokasi:$('kuBebanLok').value?Number($('kuBebanLok').value):null,barang_id:$('kuBarang').value?Number($('kuBarang').value):null};
+ if(body.barang_id&&!body.qty){ kuPesan('Isi banyaknya barang yang dibeli supaya stok warehouse bertambah.'); return; }
  if(String($('kuQty').value).trim()&&!body.qty){ kuPesan('Banyaknya barang harus berupa angka, mis. 10 atau 2,5.'); return; }
  if(!body.tanggal||!body.kategori_id||!(body.jumlah>0)){ kuPesan('Isi tanggal, kategori, dan jumlah.'); return; }
  const baru=ku.edit==null;
  try{
   const hasil=await jsonAtauError(await fetch(baru?'/api/keuangan/transaksi':'/api/keuangan/transaksi/'+ku.edit,{method:baru?'POST':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
   const gagalNota=await unggahSemuaNota('transaksi',baru?hasil.id:ku.edit);
-  const pesan=(baru?'Tercatat: ':'Disimpan: ')+(body.jenis==='keluar'?'pengeluaran ':'pemasukan ')+rp(body.jumlah)+(ku.notaTerunggah?(' · '+ku.notaTerunggah+' nota'):'')+'.'+(gagalNota?' ⚠️ '+gagalNota:'');
+  const pesan=(baru?'Tercatat: ':'Disimpan: ')+(body.jenis==='keluar'?'pengeluaran ':'pemasukan ')+rp(body.jumlah)+(hasil&&hasil.stok?(' · stok '+hasil.stok.nama+' +'+teksQty(hasil.stok.jumlah,hasil.stok.satuan)+' (jadi '+teksQty(hasil.stok.stok,hasil.stok.satuan)+')'):'')+(ku.notaTerunggah?(' · '+ku.notaTerunggah+' nota'):'')+'.'+(gagalNota?' ⚠️ '+gagalNota:'');
   ku.periode=body.tanggal.slice(0,7); hapusDraftKu(); resetFormKu();
   if(baru){ kuPesan(pesan,true); $('kuJumlah').focus(); } else { tabKu('transaksi'); kuPesan(pesan,true); }
  }catch(e){ kuPesan('Gagal: '+e.message); }
@@ -3152,7 +3175,8 @@ AKSI_LABEL.kas_catat='Catat kas'; AKSI_LABEL.kas_ubah='Ubah transaksi kas'; AKSI
 ku.utFilter='belum'; ku.utang=null; ku.utBayar=null;
 async function simpanKredit(){
  const body={tanggal:$('kuTgl').value,pemasok:$('kuPemasok').value.trim(),kategori_id:Number($('kuKat').value),jumlah:Number($('kuJumlah').value.replace(/\D/g,'')),
-  jatuh_tempo:$('kuTempo').value||null,keterangan:$('kuKet').value.trim()||null,uang_muka:Number($('kuDP').value.replace(/\D/g,''))||0,metode_uang_muka:$('kuDPMetode').value,qty:bacaQty(),satuan:$('kuSatuan').value.trim()||null};
+  jatuh_tempo:$('kuTempo').value||null,keterangan:$('kuKet').value.trim()||null,uang_muka:Number($('kuDP').value.replace(/\D/g,''))||0,metode_uang_muka:$('kuDPMetode').value,qty:bacaQty(),satuan:$('kuSatuan').value.trim()||null,barang_id:$('kuBarang').value?Number($('kuBarang').value):null};
+ if(body.barang_id&&!body.qty){ kuPesan('Isi banyaknya barang yang dibeli supaya stok warehouse bertambah.'); return; }
  if(String($('kuQty').value).trim()&&!body.qty){ kuPesan('Banyaknya barang harus berupa angka, mis. 10 atau 2,5.'); return; }
  if(!body.tanggal||!body.kategori_id||!(body.jumlah>0)||!body.pemasok){ kuPesan('Isi tanggal, pemasok, kategori, dan harga.'); return; }
  if(ku.caraKredit==='cicilan'){
@@ -3164,7 +3188,7 @@ async function simpanKredit(){
   const hasil=await jsonAtauError(await fetch('/api/keuangan/utang',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
   const gagalNota=await unggahSemuaNota('utang',hasil.id), nNota=ku.notaTerunggah;
   ku.periode=body.tanggal.slice(0,7); hapusDraftKu(); resetFormKu(); tabKu('utang');
-  kuPesan('Pembelian kredit '+rp(body.jumlah)+' dari '+body.pemasok+' tercatat'+(body.tenor?(', angsuran '+body.tenor+' × '+rp(body.cicilan)):'')+(body.uang_muka?(', uang muka '+rp(body.uang_muka)):'')+(nNota?(' · '+nNota+' nota'):'')+'.'+(gagalNota?' ⚠️ '+gagalNota:''),!gagalNota);
+  kuPesan('Pembelian kredit '+rp(body.jumlah)+' dari '+body.pemasok+' tercatat'+(hasil.stok?(' · stok '+hasil.stok.nama+' +'+teksQty(hasil.stok.jumlah,hasil.stok.satuan)):'')+(body.tenor?(', angsuran '+body.tenor+' × '+rp(body.cicilan)):'')+(body.uang_muka?(', uang muka '+rp(body.uang_muka)):'')+(nNota?(' · '+nNota+' nota'):'')+'.'+(gagalNota?' ⚠️ '+gagalNota:''),!gagalNota);
  }catch(e){ kuPesan('Gagal: '+e.message); }
 }
 function setUtFilter(v){ ku.utFilter=v; ku.utBayar=null; muatUtang(); }
@@ -3347,6 +3371,34 @@ function htmlBagiHasil(bh,rpF,namaF){
   ${brs('Disetor ke Pusat untuk buku ini',rpF(Math.max(0,b.setor_bulan_ini)),{tebal:1,warna:'#123c6b'})}</div>
   ${b.rugi?'<div style="font-size:12px;color:#b42318;margin-top:4px">Rugi: bagian admin Rp0. Bila kas wilayah tidak cukup menutup beban, ajukan pinjaman ke Pusat (dikembalikan dari laba bulan berikutnya).</div>':''}</div>`).join('')
   +(bh.hutang_pinjaman?`<div style="font-size:12px;color:#b45309;margin-top:6px">Sisa pinjaman ke Pusat: <b>${rpF(bh.hutang_pinjaman)}</b> (dikembalikan sebelum laba dibagi).</div>`:'');
+}
+// ===== Kesehatan finansial: berapa kas yang perlu disediakan supaya usaha tetap berjalan sehat =====
+async function muatSehatKu(){
+ let h; try{ h=await jsonAtauError(await fetch('/api/keuangan/kesehatan',{cache:'no-store'})); }catch(e){ return; }
+ const el=$('kuSehat'); if(!el) return;
+ const W={sehat:['#0b7a3b','#effaf3','#bfe6cb','✅ Sehat','Kas cukup untuk cadangan '+h.target_bulan+' bulan dan semua kewajiban 30 hari ke depan.'],
+  waspada:['#8a5a00','#fff8e6','#f1d58a','⚠️ Waspada','Kas cukup untuk 1 bulan, tapi belum mencapai cadangan aman '+h.target_bulan+' bulan.'],
+  bahaya:['#b42318','#fff6f5','#f3b4ab','🚨 Bahaya','Kas tidak cukup untuk 1 bulan beban operasional + kewajiban 30 hari.']}[h.status];
+ const persen=h.kebutuhan?Math.min(100,Math.round(Math.max(0,h.kas)*100/h.kebutuhan)):100, tandaMin=h.kebutuhan?Math.min(100,Math.round(h.minimum*100/h.kebutuhan)):0;
+ const kotak=(t,v,s,w)=>`<div style="background:#fff;border:1px solid #dce8df;border-radius:10px;padding:8px 10px"><div style="font-size:11px;color:#6e8177;font-weight:700">${t}</div><div style="font-weight:800;font-size:15px;color:${w||'inherit'}">${v}</div>${s?`<div style="font-size:11px;color:#6e8177">${s}</div>`:''}</div>`;
+ el.innerHTML=`<div class="kuPanel" style="margin-bottom:10px;background:${W[1]};border-color:${W[2]}">
+  <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:var(--fs-md)">Kesehatan finansial: <span style="color:${W[0]}">${W[3]}</span></b><span class="plSub">per ${esc(tglPanjang(h.per))}</span></div>
+  <div class="plSub" style="margin:2px 0 8px">${W[4]}</div>
+  <div style="display:flex;justify-content:space-between;font-size:var(--fs-sm);gap:8px;flex-wrap:wrap"><span>Kas sekarang <b>${rp(h.kas)}</b></span><span>Kebutuhan kas aman <b>${rp(h.kebutuhan)}</b></span></div>
+  <div style="position:relative;height:12px;border-radius:9px;background:#e3ebe5;margin:6px 0 4px;overflow:hidden"><i style="position:absolute;top:0;bottom:0;left:0;width:${persen}%;background:${W[0]};border-radius:9px"></i><b style="position:absolute;top:0;bottom:0;left:${tandaMin}%;width:2px;background:#163528" title="minimum 1 bulan"></b></div>
+  <div class="plSub">${h.kurang?'Kurang <b style="color:'+W[0]+'">'+rp(h.kurang)+'</b> untuk mencapai aman · ':''}garis hitam = minimum 1 bulan (${rp(h.minimum)})</div>
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Cara menghitung & indikator lain</summary>
+   <div class="plSub" style="margin:6px 0;line-height:1.7">Kebutuhan kas aman = <b>${h.target_bulan} bulan × beban operasional ${rp(h.beban_bulanan)}</b> (rata-rata ${esc(h.dasar)}, tanpa penyusutan) + <b>kewajiban 30 hari ${rp(h.kewajiban_30)}</b> (utang/cicilan jatuh tempo ${rp(h.utang_30)} + komisi mitra belum dibayar ${rp(h.komisi_belum_dibayar)}). Jumlah bulan cadangan bisa diubah owner di Pengaturan.</div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">
+    ${kotak('Daya tahan kas',h.daya_tahan_bulan==null?'—':h.daya_tahan_bulan+' bulan','bila pemasukan berhenti total',h.daya_tahan_bulan!=null&&h.daya_tahan_bulan<1?'#b42318':'')}
+    ${kotak('Margin laba',h.margin_persen==null?'—':h.margin_persen+'%','rata-rata '+esc(h.dasar),h.margin_persen!=null&&h.margin_persen<20?'#b45309':'')}
+    ${kotak('Laba rata-rata',rp(h.laba_bulanan),'per bulan',h.laba_bulanan<0?'#b42318':'')}
+    ${kotak('Penagihan '+esc(namaPeriode(h.penagihan_bulan_lalu.periode)),h.penagihan_bulan_lalu.persen==null?'—':h.penagihan_bulan_lalu.persen+'%','tagihan yang sudah lunas')}
+    ${kotak('Piutang macet',rp(h.piutang_macet.total),h.piutang_macet.pelanggan+' pelanggan, nunggak ≥2 bulan',h.piutang_macet.total?'#b45309':'')}
+    ${h.talangan_pemilik?kotak('Talangan pemilik',rp(h.talangan_pemilik),'belum dikembalikan'):''}
+   </div></details>
+  ${h.saran.length?`<div style="margin-top:8px;font-size:var(--fs-sm)"><b>Saran:</b><br>${h.saran.map(x=>'• '+esc(x)).join('<br>')}</div>`:''}
+ </div>`;
 }
 async function muatKasWilayah(){
  $('kasWil').innerHTML='<div class="muted">Memuat…</div>';

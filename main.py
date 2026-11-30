@@ -250,6 +250,7 @@ CONFIG = {
     "KOMISI_MULAI": "",                 # YYYY-MM: komisi mitra dihitung mulai bulan ini (kosong = sejak data pertama)
     "BAGI_HASIL_MULAI": "2027-01",      # YYYY-MM: bagi hasil laba bersih wilayah berlaku mulai buku bulan ini
     "BAGI_HASIL_ADMIN_PERSEN": 40,      # bagian admin wilayah dari laba bersih (sisanya untuk Pusat)
+    "KAS_CADANGAN_BULAN": 3,            # kesehatan finansial: kas cadangan ideal = N bulan beban operasional
     "ONU_SANDI_ADMIN": "",              # password admin web ONU yang dipasang tombol "Amankan ONU" (rahasia)
     "BACKUP_HARI_KIRIM": 6,             # hari pengiriman mingguan: 0=Senin ... 6=Minggu
     # Database (kecil) dikirim ke Telegram TIAP HARI tanpa bunyi notifikasi, supaya bila VPS
@@ -3344,6 +3345,10 @@ _PENGATURAN = {
     "BAGI_HASIL_ADMIN_PERSEN": {"label": "Bagian admin wilayah dari laba bersih wilayah (%)", "tipe": "int",
                                 "min": 0, "max": 100, "owner": True,
                                 "bantuan": "Mis. 40 = admin wilayah 40%, Pusat 60%."},
+    "KAS_CADANGAN_BULAN": {"label": "Kas cadangan ideal (bulan beban operasional)", "tipe": "int", "min": 1, "max": 12,
+                           "owner": True,
+                           "bantuan": "Dipakai indikator Kesehatan finansial di Keuangan: kas aman = N bulan beban operasional "
+                                      "+ kewajiban 30 hari ke depan. Umumnya 3 bulan; lebih besar bila pemasukan tidak menentu."},
     "TELEGRAM_OWNER_CHAT_ID": {"label": "Chat ID tujuan laporan keuangan: grup internal owner dan/atau chat pribadi (pisahkan koma)",
                                "tipe": "teks", "pola": r"^\s*(-?\d{5,20}\s*(,\s*-?\d{5,20}\s*)*)?$", "owner": True,
                                "bantuan": "Grup: tambahkan bot ke grup internal owner, lalu kirim /id di grup itu "
@@ -5218,6 +5223,74 @@ def keuangan_ringkasan(periode: str, request: Request):
     }
 
 
+def _kesehatan_keuangan(conn) -> dict:
+    """Indikator kesehatan finansial seluruh usaha (hari ini).
+    Kebutuhan kas aman = KAS_CADANGAN_BULAN x beban operasional rata-rata 3 bulan terakhir (tanpa penyusutan: bukan
+    uang keluar) + kewajiban 30 hari ke depan (utang/cicilan jatuh tempo atau sudah lewat + komisi mitra belum dibayar).
+    Sehat: kas >= kebutuhan. Waspada: kas cukup untuk 1 bulan beban + kewajiban. Bahaya: kurang dari itu."""
+    sekarang = datetime.now()
+    hari, besok = sekarang.strftime("%Y-%m-%d"), (sekarang + timedelta(days=1)).strftime("%Y-%m-%d")
+    batas30 = (sekarang + timedelta(days=30)).strftime("%Y-%m-%d")
+    per = sekarang.strftime("%Y-%m")
+    kas = _saldo_kas_sampai(conn, besok)
+    bulan = [r for r in (_ringkas_periode(conn, _geser_periode(per, -i)) for i in (1, 2, 3)) if r["pendapatan"] or r["beban"]]
+    sumber = "3 bulan terakhir" if len(bulan) == 3 else (f"{len(bulan)} bulan terakhir" if bulan else "bulan ini")
+    if not bulan:
+        bulan = [_ringkas_periode(conn, per)]
+    n = len(bulan)
+    beban_kas = round(sum(b["beban"] - (b.get("penyusutan") or 0) for b in bulan) / n)
+    pendapatan = round(sum(b["pendapatan"] for b in bulan) / n)
+    laba = round(sum(b["laba"] for b in bulan) / n)
+    t_pend = sum(b["pendapatan"] for b in bulan)
+    margin = round(sum(b["laba"] for b in bulan) * 100 / t_pend) if t_pend else None
+    # kewajiban 30 hari: cicilan per jadwal; utang sekali bayar bila jatuh tempo <= 30 hari (atau tanpa tanggal)
+    utang30 = 0
+    for u in _daftar_utang(conn, hanya_belum=True):
+        if u.get("jadwal"):
+            utang30 += sum(c["sisa"] for c in u["jadwal"] if c["sisa"] > 0 and c["jatuh_tempo"] <= batas30)
+        elif u["sisa"] > 0 and (not u.get("jatuh_tempo") or u["jatuh_tempo"] <= batas30):
+            utang30 += u["sisa"]
+    komisi = _insentif_tertunggak(conn, _geser_periode(per, 1))["total"]
+    kewajiban = utang30 + komisi
+    target = max(1, min(12, int(CONFIG.get("KAS_CADANGAN_BULAN") or 3)))
+    kebutuhan = target * beban_kas + kewajiban
+    minimum = beban_kas + kewajiban
+    status = "sehat" if kas >= kebutuhan else ("waspada" if kas >= minimum else "bahaya")
+    daya_tahan = round((kas - kewajiban) / beban_kas, 1) if beban_kas > 0 else None
+    lalu = _geser_periode(per, -1)
+    tg = conn.execute("SELECT COALESCE(SUM(jumlah), 0), COALESCE(SUM(CASE WHEN status = 'lunas' THEN jumlah END), 0) "
+                      "FROM tagihan WHERE periode = ?", (lalu,)).fetchone()
+    macet = conn.execute("SELECT COALESCE(SUM(jumlah), 0), COUNT(DISTINCT username) FROM tagihan WHERE status = 'belum' "
+                         "AND periode <= ?", (_geser_periode(per, -2),)).fetchone()
+    kum = _ringkas_antara(conn, "0000-01-01", besok)
+    talangan = max(0, kum["talangan_masuk"] - kum["talangan_kembali"])
+    saran = []
+    if status != "sehat":
+        saran.append(f"Kumpulkan kas {_rp(max(0, kebutuhan - kas))} lagi untuk mencapai cadangan aman {target} bulan.")
+    if macet[0]:
+        saran.append(f"Tagih {macet[1]} pelanggan yang menunggak 2 bulan atau lebih ({_rp(macet[0])}).")
+    if margin is not None and margin < 20:
+        saran.append("Margin laba di bawah 20%: tinjau beban terbesar (bandwidth, material, komisi) atau harga paket.")
+    if laba < 0:
+        saran.append("Rata-rata usaha merugi: beban lebih besar dari pendapatan. Tunda belanja yang tidak mendesak.")
+    if utang30:
+        saran.append(f"Siapkan {_rp(utang30)} untuk utang/cicilan yang jatuh tempo 30 hari ke depan.")
+    return {"status": status, "kas": kas, "kebutuhan": kebutuhan, "minimum": minimum, "kurang": max(0, kebutuhan - kas),
+            "target_bulan": target, "beban_bulanan": beban_kas, "pendapatan_bulanan": pendapatan, "laba_bulanan": laba,
+            "dasar": sumber, "kewajiban_30": kewajiban, "utang_30": utang30, "komisi_belum_dibayar": komisi,
+            "daya_tahan_bulan": daya_tahan, "margin_persen": margin,
+            "penagihan_bulan_lalu": {"periode": lalu, "persen": round(tg[1] * 100 / tg[0]) if tg[0] else None},
+            "piutang_macet": {"total": macet[0], "pelanggan": macet[1]}, "talangan_pemilik": talangan,
+            "saran": saran, "per": hari}
+
+
+@app.get("/api/keuangan/kesehatan")
+def keuangan_kesehatan(request: Request):
+    _wajib_admin(request)
+    with db() as conn:
+        return _kesehatan_keuangan(conn)
+
+
 def _estimasi_laba(conn, periode: str, ini: dict, tren: list, belum_bayar: int) -> Optional[dict]:
     """Perkiraan laba bersih akhir bulan BERJALAN (bulan lain: angka sebenarnya sudah final, tidak diperkirakan).
     Pendapatan: yang sudah tercatat + tagihan bulan ini yang belum dibayar x kebiasaan bayar (porsi tagihan 3 bulan
@@ -5640,6 +5713,17 @@ class UtangIn(BaseModel):
     cicilan: Optional[int] = None       # nominal per bulan (termasuk bunga/biaya)
     qty: Optional[float] = None
     satuan: Optional[str] = None
+    barang_id: Optional[int] = None     # pembelian material: langsung menambah stok barang warehouse ini (sebanyak qty)
+
+
+def _cek_barang_beli(d) -> None:
+    """Pembelian yang masuk stok warehouse wajib berupa pengeluaran dengan banyaknya barang."""
+    if d.barang_id is None:
+        return
+    if getattr(d, "jenis", "keluar") != "keluar":
+        raise HTTPException(status_code=400, detail="Yang bisa dimasukkan ke stok warehouse hanya pengeluaran (pembelian).")
+    if not d.qty or d.qty <= 0:
+        raise HTTPException(status_code=400, detail="Isi banyaknya barang yang dibeli supaya stok warehouse bertambah sejumlah itu.")
 
 
 class BayarUtangIn(BaseModel):
@@ -5990,6 +6074,7 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
     if d.metode_uang_muka not in _METODE:
         raise HTTPException(status_code=400, detail="Metode uang muka tidak valid.")
     d.qty, d.satuan = _cek_qty(d.qty, d.satuan)
+    _cek_barang_beli(d)
     jadwal, total = [], d.jumlah
     if d.tenor:
         if not 2 <= d.tenor <= 60:
@@ -6024,7 +6109,15 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
         if d.uang_muka:
             _catat_bayar_utang(conn, uid, BayarUtangIn(tanggal=d.tanggal, jumlah=d.uang_muka, metode=d.metode_uang_muka,
                                                        keterangan="Uang muka"), oleh)
+        stok = None
+        if d.barang_id is not None:      # harga barang = harga pokok (tanpa bunga cicilan) / banyaknya
+            _siapkan_gudang(conn)
+            stok = _gudang_masuk_pembelian(conn, d.barang_id, d.qty, d.jumlah, d.tanggal, oleh,
+                                           f"Pembelian kredit #U{uid} ({pemasok[:40]})", utang_id=uid)
         conn.commit()
+    if stok:
+        catat_aktivitas(_oleh(request), "gudang_masuk", f"{stok['nama']} +{_angka_stok(stok['jumlah'])} {stok['satuan']} dari "
+                        f"pembelian kredit #U{uid}, harga beli {_rp(stok['harga'])}/{stok['satuan']} · stok {_angka_stok(stok['stok'])}")
     catat_aktivitas(_oleh(request), "utang_catat",
                     f"#U{uid} {pemasok} {_rp(d.jumlah)} · {k['nama']} · {d.tanggal}"
                     + (f" · {_teks_qty(d.qty, d.satuan)}" if d.qty else "")
@@ -6032,7 +6125,7 @@ def keuangan_tambah_utang(d: UtangIn, request: Request):
                        f"bunga/biaya {_rp(total - d.jumlah)})" if jadwal else
                        (f" · jatuh tempo {d.jatuh_tempo}" if d.jatuh_tempo else ""))
                     + (f" · uang muka {_rp(d.uang_muka)}" if d.uang_muka else ""))
-    return {"id": uid, "total": total}
+    return {"id": uid, "total": total, "stok": stok}
 
 
 @app.post("/api/keuangan/utang/{uid}/bayar")
@@ -6078,6 +6171,8 @@ def keuangan_batal_utang(uid: int, d: BatalIn, request: Request):
         for t in bayar:
             _boleh_ubah_transaksi(request, t)
         _wajib_buku_terbuka(conn, u["tanggal"], *[t["tanggal"] for t in bayar])
+        _siapkan_gudang(conn)
+        _batal_masuk_pembelian(conn, _oleh(request), alasan, utang_id=uid)       # stok ikut kembali (ditolak bila terpakai)
         waktu = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         conn.execute("UPDATE utang SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
                      (_oleh(request), waktu, alasan[:300], uid))
@@ -6451,6 +6546,7 @@ class TransaksiIn(BaseModel):
     satuan: Optional[str] = None
     lokasi: Optional[int] = None        # kas wilayah tempat uang ini (kosong = Pusat)
     beban_lokasi: Optional[int] = None  # pengeluaran Pusat yang dibebankan ke wilayah ini (bagi hasil)
+    barang_id: Optional[int] = None     # pembelian material: langsung menambah stok barang warehouse ini (sebanyak qty)
 
 
 def _cek_beban_lokasi(conn, d: "TransaksiIn") -> Optional[int]:
@@ -6519,6 +6615,7 @@ def keuangan_tambah(d: TransaksiIn, request: Request):
             raise HTTPException(status_code=409, detail=f"Transaksi yang sama baru saja tercatat ({kembar['nomor']}). "
                                 "Bila memang ada dua transaksi kembar, tunggu 20 detik lalu simpan lagi.")
         beban_lokasi = _cek_beban_lokasi(conn, d)
+        _cek_barang_beli(d)
         cur = conn.execute(
             "INSERT INTO transaksi (tanggal, jenis, kategori_id, jumlah, metode, keterangan, dicatat_oleh, dicatat_pada, "
             "qty, satuan, lokasi, beban_lokasi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -6526,12 +6623,21 @@ def keuangan_tambah(d: TransaksiIn, request: Request):
              _oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), d.qty, d.satuan, d.lokasi, beban_lokasi),
         )
         nomor = _beri_nomor(conn, cur.lastrowid)
+        stok = None
+        if d.barang_id is not None:
+            _siapkan_gudang(conn)
+            stok = _gudang_masuk_pembelian(conn, d.barang_id, d.qty, d.jumlah, d.tanggal, _oleh(request),
+                                           f"Pembelian {nomor}", transaksi_id=cur.lastrowid)
         conn.commit()
+    if stok:
+        catat_aktivitas(_oleh(request), "gudang_masuk", f"{stok['nama']} +{_angka_stok(stok['jumlah'])} {stok['satuan']} dari "
+                        f"pembelian {nomor}, harga beli {_rp(stok['harga'])}/{stok['satuan']} (sebelumnya "
+                        f"{_rp(stok['harga_lama'])}) · stok {_angka_stok(stok['stok'])}")
     catat_aktivitas(_oleh(request), "kas_catat",
                     f"{nomor} {'masuk' if d.jenis == 'masuk' else 'keluar'} {_rp(d.jumlah)} · {kat} · {d.tanggal}"
                     + (f" · {_teks_qty(d.qty, d.satuan)}" if d.qty else "")
                     + (f" · {d.keterangan.strip()[:80]}" if d.keterangan and d.keterangan.strip() else ""))
-    return {"id": cur.lastrowid, "nomor": nomor}
+    return {"id": cur.lastrowid, "nomor": nomor, "stok": stok}
 
 
 def _boleh_ubah_transaksi(request: Request, t) -> None:
@@ -6563,6 +6669,17 @@ def keuangan_ubah(tid: int, d: TransaksiIn, request: Request):
         _boleh_ubah_transaksi(request, t)
         kat = _cek_transaksi(conn, d)
         _wajib_buku_terbuka(conn, t["tanggal"], d.tanggal)
+        _siapkan_gudang(conn)
+        masuk = conn.execute("SELECT id, barang_id, jumlah FROM gudang_mutasi WHERE transaksi_id = ? AND status = 'aktif'",
+                             (tid,)).fetchone()
+        if masuk and (d.barang_id != masuk["barang_id"] or abs((d.qty or 0) - masuk["jumlah"]) > 1e-9 or d.jenis != "keluar"):
+            raise HTTPException(status_code=400, detail="Pembelian ini sudah masuk stok warehouse: barang & banyaknya tidak bisa "
+                                                        "diubah. Batalkan transaksinya, lalu catat ulang.")
+        if not masuk and d.barang_id is not None:
+            raise HTTPException(status_code=400, detail="Transaksi lama tidak bisa dimasukkan ke stok lewat ubah. Catat barang "
+                                                        "masuknya di Warehouse → + Masuk.")
+        if masuk:
+            conn.execute("UPDATE gudang_mutasi SET harga_satuan = ? WHERE id = ?", (round(d.jumlah / masuk["jumlah"], 2), masuk["id"]))
         conn.execute(
             "UPDATE transaksi SET tanggal=?, jenis=?, kategori_id=?, jumlah=?, metode=?, keterangan=?, "
             "qty=?, satuan=?, lokasi=?, beban_lokasi=?, diubah_oleh=?, diubah_pada=? WHERE id=?",
@@ -6604,6 +6721,8 @@ def keuangan_batal(tid: int, d: BatalIn, request: Request):
             raise HTTPException(status_code=400, detail="Setoran voucher hotspot dibatalkan lewat menu Hotspot.")
         _boleh_ubah_transaksi(request, t)
         _wajib_buku_terbuka(conn, t["tanggal"])
+        _siapkan_gudang(conn)
+        _batal_masuk_pembelian(conn, _oleh(request), alasan, transaksi_id=tid)     # stok ikut kembali (ditolak bila terpakai)
         conn.execute("UPDATE transaksi SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
                      (_oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), alasan[:300], tid))
         conn.commit()
@@ -6613,9 +6732,11 @@ def keuangan_batal(tid: int, d: BatalIn, request: Request):
 
 def _query_transaksi(conn, periode: str, jenis: str, kategori_id: Optional[int], cari: str, batal: bool):
     awal, akhir = _batas_periode(periode)
+    _siapkan_gudang(conn)       # kolom barang_id dibaca dari gudang_mutasi (pembelian yang masuk stok)
     sql = ("SELECT t.id, t.tanggal, t.jenis, t.kategori_id, k.nama AS kategori, k.pengaruh_laba, t.jumlah, t.metode, "
            "t.keterangan, t.dicatat_oleh, t.dicatat_pada, t.diubah_oleh, t.diubah_pada, t.status, "
            "t.batal_oleh, t.batal_pada, t.batal_alasan, t.utang_id, t.insentif_periode, t.qty, t.satuan, t.nomor, t.lokasi, t.beban_lokasi, "
+           "(SELECT m.barang_id FROM gudang_mutasi m WHERE m.transaksi_id = t.id AND m.status = 'aktif') AS barang_id, "
            "(SELECT u.pemasok FROM utang u WHERE u.id = t.utang_id) AS pemasok "
            "FROM transaksi t JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.tanggal >= ? AND t.tanggal < ?")
     arg: list = [awal, akhir]
@@ -7285,8 +7406,11 @@ def mitra_list_pelanggan(periode: str, request: Request):
         p = dict(r)
         tgl_pasang = p.pop("tgl_pasang", None)
         if tgl_pasang and tgl_pasang >= f"{periode}-01" and p["username"] not in dihitung:
-            continue        # pelanggan baru bulan ini: bukan hasil kerja bulan lalu, komisinya di bulan berikutnya
-        if p["status_bayar"] == "lunas" and not p["gratis"] and p["username"] not in dihitung:
+            # Pelanggan baru bulan ini tetap TAMPIL (supaya jumlahnya cocok dengan MikroTik), ditandai "baru":
+            # bukan hasil kerja bulan lalu, jadi komisinya baru dihitung bulan berikutnya.
+            p["baru"] = True
+            p["komisi_mulai"] = _geser_periode(periode, 1)
+        elif p["status_bayar"] == "lunas" and not p["gratis"] and p["username"] not in dihitung:
             p["komisi_bulan_depan"] = True      # dilunasi setelah komisi bulan ini final: masuk komisi bulan depan
         if p["gratis"] and p["insentif_gratis"]:
             p["status_bayar"], p["tgl_bayar"], p["jatuh_tempo"] = (
@@ -7377,24 +7501,29 @@ def mitra_ekspor(periode: str, request: Request):
              [f"Diekspor {datetime.now().strftime('%Y-%m-%d %H:%M')}"], [],
              ["No", "ID pelanggan", "Nama", "Username", "Paket", "Alamat", "No. HP", "Status bayar", "Tanggal bayar",
               "Jatuh tempo", "Keterangan"]]
-    lunas = belum = telat = 0
+    lunas = belum = telat = baru = 0
     # Hanya pelanggan yang punya tagihan bulan ini (lunas/belum), supaya jumlah barisnya sama dengan ringkasan
     # "sudah bayar + belum bayar" di HP mitra. Pelanggan gratis yang dihitung komisi sudah tampil lunas.
     ditagih = [p for p in d["pelanggan"] if p["status_bayar"] in ("lunas", "belum")]
     for i, p in enumerate(ditagih, 1):
-        if p["status_bayar"] == "lunas" and p.get("komisi_bulan_depan"):
+        if p["status_bayar"] == "lunas" and p.get("baru"):
+            status, baru = f"Lunas (pelanggan baru, komisi mulai {_nama_periode(p['komisi_mulai'])})", baru + 1
+        elif p["status_bayar"] == "lunas" and p.get("komisi_bulan_depan"):
             status, telat = "Lunas (bayar setelah komisi final, komisi bulan depan)", telat + 1
         elif p["status_bayar"] == "lunas":
             status, lunas = "Lunas", lunas + 1
         else:
             status, belum = ("Terlambat" if (p["jatuh_tempo"] or "") < hari else "Belum bayar"), belum + 1
-        ket = ", ".join(k for k, ya in (("Berhenti", p["status"] == "berhenti"), ("Isolir", p["terisolir"])) if ya)
+        ket = ", ".join(k for k, ya in (("Pelanggan baru", p.get("baru")), ("Berhenti", p["status"] == "berhenti"),
+                                        ("Isolir", p["terisolir"])) if ya)
         baris.append([i, p["id_pelanggan"], p["nama"], p["username"], p["paket"], p["alamat"], p["no_hp"], status,
                       p["tgl_bayar"] or "", p["jatuh_tempo"] or "", ket])
     awal_ringkas = len(baris) + 1
     baris += [[], ["Ringkasan"], ["Sudah bayar", lunas], ["Belum bayar", belum]]
     if telat:
         baris.append(["Bayar setelah komisi final (komisi bulan depan)", telat])
+    if baru:
+        baris.append(["Pelanggan baru sudah bayar (komisi mulai bulan depan)", baru])
     for x in ins.get("susulan", []):
         baris.append([f"Komisi susulan: {x['nama']}", f"{'pelanggan baru, ' if x['baru'] else ''}tagihan {_nama_periode(x['periode'])}"])
     baris += [
@@ -13853,6 +13982,7 @@ app.include_router(_router_qris_bayar)
 # Warehouse (gudang) & permintaan material — dipindah ke indeso/gudang.py (dimuat paling akhir: modul itu memakai pembantu di atas).
 from indeso.gudang import router as _router_gudang  # noqa: E402
 from indeso.gudang import _siapkan_gudang, _siapkan_material, _SQL_STOK, _stok_barang, _gudang_keluar, _kabar_stok_menipis, _versi_gudang  # noqa: E402,F401
+from indeso.gudang import _gudang_masuk_pembelian, _batal_masuk_pembelian  # noqa: E402,F401
 app.include_router(_router_gudang)
 
 

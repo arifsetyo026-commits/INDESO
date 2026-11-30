@@ -3939,7 +3939,7 @@ def test_komisi_susulan_pelanggan_telat(siap):
 
 
 def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
-    """Daftar mitra bulan X = hasil kerja X-1: pelanggan yang baru pasang di bulan X tidak tampil di daftar X dan
+    """Daftar mitra bulan X = hasil kerja X-1: pelanggan yang baru pasang di bulan X tetap tampil di daftar X (ditandai baru) tapi
     bulan pertamanya masuk komisi X+1 (susulan, pelanggan baru). Yang bayar setelah komisi X final tetap tampil
     lunas tapi ditandai komisi bulan depan dan tidak dihitung di "sudah bayar", supaya angka = komisi."""
     main, o, k, m = siap
@@ -3953,7 +3953,8 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     o.post(f"/api/tagihan/{tid('neo', lalu)}/lunas")
     o.post(f"/api/tagihan/{tid('budi', lalu)}/lunas")
     d = m.get(f"/api/mitra/pelanggan?periode={lalu}").json()
-    assert "neo" not in {p["username"] for p in d["pelanggan"]}           # pelanggan baru tidak di daftar bulan pasang
+    neo = next(p for p in d["pelanggan"] if p["username"] == "neo")       # pelanggan baru tetap tampil, ditandai baru
+    assert neo["baru"] and neo["komisi_mulai"] == ini and not neo.get("komisi_bulan_depan")
     assert d["insentif"]["total"] == tarif                                  # hanya budi
     ins = lambda p: next(b for b in o.get("/api/keuangan/insentif").json()["rekap"] if b["periode"] == p)
     assert ins(ini)["susulan"] == [{"nama": "Neo", "username": "neo", "periode": lalu, "baru": True}]
@@ -3970,7 +3971,7 @@ def test_mitra_pelanggan_baru_dan_bayar_setelah_final(siap):
     import io, zipfile, re as _re
     lembar = zipfile.ZipFile(io.BytesIO(m.get(f"/api/mitra/ekspor?periode={lalu}").content)).read("xl/worksheets/sheet1.xml").decode()
     teks = " ".join(_re.findall(r"<t[^>]*>([^<]*)</t>", lembar))
-    assert "Neo" not in teks and "komisi bulan depan" in teks
+    assert "Neo" in teks and "pelanggan baru, komisi mulai" in teks and "komisi bulan depan" in teks
 
 
 def test_mikrotik_per_lokasi_w2(siap, monkeypatch):
@@ -4787,3 +4788,102 @@ def test_estimasi_laba_bulan_berjalan(siap):
     assert e["laba"] == e["pendapatan"] - e["beban"] and e["laba_maks"] >= e["laba"]
     lalu = main._geser_periode(per, -1)
     assert o.get(f"/api/keuangan/ringkasan?periode={lalu}").json()["estimasi"] is None
+
+
+def test_kesehatan_keuangan(siap):
+    """Kesehatan finansial: kebutuhan kas aman = N bulan beban operasional + kewajiban 30 hari (utang jatuh tempo +
+    komisi belum dibayar). Status sehat/waspada/bahaya dari kas sekarang; daya tahan = (kas - kewajiban) / beban."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    main.CONFIG["KAS_CADANGAN_BULAN"] = 3
+    o.post(f"/api/tagihan/buat?periode={per}")
+    for t in o.get(f"/api/tagihan?periode={per}").json()["tagihan"]:
+        o.post(f"/api/tagihan/{t['id']}/lunas")
+    kat = o.get("/api/keuangan/kategori").json()["kategori"]
+    kel = next(x for x in kat if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"],
+                                                    "jumlah": 100000}).status_code == 200
+    tempo = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
+    assert k.post("/api/keuangan/utang", json={"tanggal": hari, "pemasok": "Toko A", "jumlah": 200000, "kategori_id": kel["id"],
+                                                "jatuh_tempo": tempo}).status_code == 200
+    h = o.get("/api/keuangan/kesehatan").json()
+    assert m.get("/api/keuangan/kesehatan").status_code == 403
+    assert h["utang_30"] == 200000 and h["kewajiban_30"] == h["utang_30"] + h["komisi_belum_dibayar"]
+    assert h["kebutuhan"] == 3 * h["beban_bulanan"] + h["kewajiban_30"] and h["minimum"] == h["beban_bulanan"] + h["kewajiban_30"]
+    harap = "sehat" if h["kas"] >= h["kebutuhan"] else ("waspada" if h["kas"] >= h["minimum"] else "bahaya")
+    assert h["status"] == harap and h["kurang"] == max(0, h["kebutuhan"] - h["kas"])
+    assert h["daya_tahan_bulan"] == round((h["kas"] - h["kewajiban_30"]) / h["beban_bulanan"], 1)
+    assert any("jatuh tempo 30 hari" in x for x in h["saran"])
+
+
+def test_pembelian_material_masuk_stok(siap):
+    """Beli material (tunai/kredit) dengan pilihan barang warehouse: stok langsung bertambah, harga beli per satuan jadi
+    harga barang terbaru. Batal transaksi = stok kembali (ditolak bila sudah terpakai). Transaksi lama tidak tersentuh."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    kat = o.get("/api/keuangan/kategori").json()["kategori"]
+    kel = next(x for x in kat if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    msk = next(x for x in kat if x["jenis"] == "masuk" and not x.get("khusus"))
+    bid = o.post("/api/gudang/barang", json={"nama": "Dropcore", "satuan": "meter", "stok_awal": 100, "harga": 1000}).json()["id"]
+    stok = lambda: next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid)
+    # transaksi lama (tanpa barang) tetap seperti biasa, stok tidak berubah
+    lama = k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 50000,
+                                                   "qty": 50, "satuan": "meter"}).json()
+    assert lama["stok"] is None and stok()["stok"] == 100
+    # syarat: pengeluaran + banyaknya wajib
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 1000,
+                                                   "barang_id": bid}).status_code == 400
+    assert k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "masuk", "kategori_id": msk["id"], "jumlah": 1000,
+                                                   "qty": 1, "barang_id": bid}).status_code == 400
+    # tunai: 200 meter Rp 260.000 → stok 300, harga 1.300
+    r = k.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "jumlah": 260000,
+                                                "qty": 200, "satuan": "meter", "barang_id": bid})
+    assert r.status_code == 200, r.text
+    tid = r.json()["id"]
+    assert r.json()["stok"]["stok"] == 300 and stok()["stok"] == 300 and stok()["harga"] == 1300
+    mut = next(x for x in o.get("/api/gudang").json()["mutasi"] if x.get("transaksi_id") == tid)
+    assert mut["jenis"] == "masuk" and mut["harga_satuan"] == 1300 and r.json()["nomor"] in mut["keterangan"]
+    trx = next(t for t in o.get(f"/api/keuangan/transaksi?periode={hari[:7]}").json()["transaksi"] if t["id"] == tid)
+    assert trx["barang_id"] == bid
+    # catatan warehouse dari pembelian tidak bisa dibatalkan dari Warehouse
+    assert o.post(f"/api/gudang/mutasi/{mut['id']}/batal", json={"alasan": "salah"}).status_code == 409
+    # ubah: jumlah boleh (harga beli ikut), banyaknya tidak
+    dasar = {"tanggal": hari, "jenis": "keluar", "kategori_id": kel["id"], "satuan": "meter", "barang_id": bid}
+    assert o.put(f"/api/keuangan/transaksi/{tid}", json={**dasar, "jumlah": 260000, "qty": 150}).status_code == 400
+    assert o.put(f"/api/keuangan/transaksi/{tid}", json={**dasar, "jumlah": 240000, "qty": 200}).status_code == 200
+    mut = next(x for x in o.get("/api/gudang").json()["mutasi"] if x.get("transaksi_id") == tid)
+    assert mut["harga_satuan"] == 1200
+    # transaksi lama tidak bisa "dimasukkan" lewat ubah
+    assert o.put(f"/api/keuangan/transaksi/{lama['id']}", json={**dasar, "jumlah": 50000, "qty": 50}).status_code == 400
+    # kredit (barang lain) → stok bertambah, harga = pokok / qty
+    bid2 = o.post("/api/gudang/barang", json={"nama": "Patchcord", "satuan": "pcs", "stok_awal": 0}).json()["id"]
+    u = o.post("/api/keuangan/utang", json={"tanggal": hari, "pemasok": "Toko Fiber", "jumlah": 150000, "kategori_id": kel["id"],
+                                            "qty": 10, "satuan": "pcs", "barang_id": bid2})
+    assert u.status_code == 200, u.text
+    assert u.json()["stok"]["stok"] == 10
+    b2 = next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid2)
+    assert b2["stok"] == 10 and b2["harga"] == 15000
+    # batal kredit → stok kembali 0
+    assert o.post(f"/api/keuangan/utang/{u.json()['id']}/batal", json={"alasan": "salah input"}).status_code == 200
+    assert next(b for b in o.get("/api/gudang").json()["barang"] if b["id"] == bid2)["stok"] == 0
+    # stok sudah terpakai → batal pembelian ditolak, stok & kas aman
+    assert o.post("/api/gudang/pakai", json={"username": "server", "item": [{"barang_id": bid, "jumlah": 250}]}).status_code == 200
+    batal = o.post(f"/api/keuangan/transaksi/{tid}/batal", json={"alasan": "salah input"})
+    assert batal.status_code == 409 and "terpakai" in batal.json()["detail"]
+    assert stok()["stok"] == 50
+
+
+def test_mitra_pelanggan_baru_tetap_tampil(siap):
+    """Pelanggan yang dipasang bulan ini tetap tampil di daftar mitra (jumlah cocok dengan MikroTik), ditandai baru
+    dan komisinya mulai bulan depan; jumlah komisi bulan ini tidak berubah."""
+    main, o, k, m = siap
+    per = datetime.now().strftime("%Y-%m")
+    sebelum = o.get(f"/api/mitra/pelanggan?periode={per}").json()
+    assert o.post("/api/data-pelanggan", json={"username": "baru1", "nama": "Pelanggan Baru", "paket_id": 1, "koneksi": "ap",
+                                               "tgl_pasang": f"{per}-02", "tagih_bulan_ini": False}).status_code == 200
+    d = o.get(f"/api/mitra/pelanggan?periode={per}").json()
+    p = next(x for x in d["pelanggan"] if x["username"] == "baru1")
+    assert p["baru"] is True and p["komisi_mulai"] == main._geser_periode(per, 1)
+    assert len(d["pelanggan"]) == len(sebelum["pelanggan"]) + 1
+    assert d["insentif"]["total"] == sebelum["insentif"]["total"]
