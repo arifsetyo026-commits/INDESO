@@ -2974,7 +2974,7 @@ def siapkan_database() -> None:
         # Hanya struktur tabel; data awal fitur (bulan mulai kas wilayah, kategori Hotspot) tetap dibuat saat fiturnya
         # pertama kali dipakai, seperti sebelumnya.
         for f in (_siapkan_gudang, _siapkan_kunci_komisi, _skema_kas_wilayah, _siapkan_material, _skema_hotspot,
-                  _siapkan_qris, _skema_pemasangan):
+                  _siapkan_qris, _skema_pemasangan, _skema_redeem):
             f(conn)
     _siapkan_tabel_isolir()
 
@@ -14073,6 +14073,12 @@ app.include_router(_router_wilayah)
 from indeso.pemasangan import router as _router_pemasangan  # noqa: E402
 from indeso.pemasangan import _skema_pemasangan  # noqa: E402,F401
 app.include_router(_router_pemasangan)
+
+
+# Pencairan (redeem) komisi mitra sesuai kebutuhan, disetujui owner — indeso/redeem.py.
+from indeso.redeem import router as _router_redeem  # noqa: E402
+from indeso.redeem import _skema_redeem  # noqa: E402,F401
+app.include_router(_router_redeem)
 
 
 # Laporan bandwidth WAN (bahan negosiasi tagihan bandwidth) — indeso/bandwidth.py.

@@ -4995,3 +4995,55 @@ def test_laporan_bandwidth_wan(siap):
             return R()
     assert bw._iface_wan(ApiRos6()) == ["ether1"] and bw._iface_wan(ApiRos6()) == ["ether1"]
     assert len(baca_rute) <= 2                                   # panggilan kedua memakai hasil tersimpan
+
+
+def test_redeem_komisi_mitra(siap):
+    """Mitra mencairkan komisi sesuai kebutuhan: tidak boleh melebihi saldo (dikurangi yang masih menunggu), satu
+    permintaan menunggu sekaligus, owner menyetujui (tercatat sebagai pembayaran komisi, bulan terlama dulu) atau
+    menolak dengan alasan; Telegram owner dikabari."""
+    main, o, k, m = siap
+    ini = datetime.now().strftime("%Y-%m")
+    lalu = main._geser_periode(ini, -1)
+    tarif = main.CONFIG["MITRA_INSENTIF_PER_PELANGGAN"]
+    for per in (lalu, ini):
+        o.post(f"/api/tagihan/buat?periode={per}")
+        for t in o.get(f"/api/tagihan?periode={per}").json()["tagihan"]:
+            o.post(f"/api/tagihan/{t['id']}/lunas", json={"tanggal": f"{per}-01" if per == lalu else datetime.now().strftime("%Y-%m-%d")})
+    rek = {b["periode"]: b for b in o.get(f"/api/keuangan/insentif?sampai={ini}").json()["rekap"]}
+    saldo_harap = rek[lalu]["terhitung"] + rek[ini]["terhitung"]
+    assert saldo_harap > 0
+    d = m.get("/api/mitra/redeem").json()
+    assert d["saldo"] == saldo_harap and d["tersedia"] == saldo_harap and d["riwayat"] == []
+    # melebihi saldo ditolak; admin/owner tidak bisa mengajukan atas nama mitra
+    assert m.post("/api/mitra/redeem", json={"jumlah": saldo_harap + 1}).status_code == 400
+    assert m.post("/api/mitra/redeem", json={"jumlah": 0}).status_code == 400
+    assert o.post("/api/mitra/redeem", json={"jumlah": 1000}).status_code == 403
+    main._terkirim.clear()
+    minta = rek[lalu]["terhitung"] + tarif                      # menghabiskan bulan lalu + sebagian bulan ini
+    r = m.post("/api/mitra/redeem", json={"jumlah": minta, "catatan": "transfer ke BRI"})
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    assert any("Permintaan pencairan komisi" in x["data"].get("text", "") for x in main._terkirim)
+    assert m.get("/api/mitra/redeem").json()["tersedia"] == saldo_harap - minta
+    assert m.post("/api/mitra/redeem", json={"jumlah": 1}).status_code == 409          # masih ada yang menunggu
+    # admin bisa melihat, tapi hanya owner yang memproses
+    assert k.get("/api/keuangan/redeem").json()["menunggu"] == 1
+    assert k.post(f"/api/keuangan/redeem/{rid}/setujui", json={}).status_code == 403
+    r = o.post(f"/api/keuangan/redeem/{rid}/setujui", json={"metode": "transfer"})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["transaksi_ids"]) == 2
+    rek = {b["periode"]: b for b in o.get(f"/api/keuangan/insentif?sampai={ini}").json()["rekap"]}
+    assert rek[lalu]["sisa"] == 0 and rek[ini]["dibayar"] == tarif                 # bulan terlama dulu
+    assert o.post(f"/api/keuangan/redeem/{rid}/setujui", json={}).status_code == 409   # tidak dobel
+    d = m.get("/api/mitra/redeem").json()
+    assert d["saldo"] == saldo_harap - minta and d["riwayat"][0]["status"] == "disetujui"
+    # tolak: wajib alasan, saldo tidak berubah
+    rid2 = m.post("/api/mitra/redeem", json={"jumlah": 1000}).json()["id"]
+    assert o.post(f"/api/keuangan/redeem/{rid2}/tolak", json={"alasan": ""}).status_code == 400
+    assert o.post(f"/api/keuangan/redeem/{rid2}/tolak", json={"alasan": "dana belum siap"}).status_code == 200
+    d = m.get("/api/mitra/redeem").json()
+    assert d["saldo"] == saldo_harap - minta and d["riwayat"][0]["alasan"] == "dana belum siap"
+    # mitra membatalkan sendiri
+    rid3 = m.post("/api/mitra/redeem", json={"jumlah": 1000}).json()["id"]
+    assert m.post(f"/api/mitra/redeem/{rid3}/batal").status_code == 200
+    assert o.post(f"/api/keuangan/redeem/{rid3}/setujui", json={}).status_code == 409
