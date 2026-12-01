@@ -12,6 +12,7 @@ Data disimpan 400 hari di isp_history.db (tabel bw_wan).
 """
 import asyncio
 import calendar
+import math
 import re
 import time
 from datetime import datetime, timedelta
@@ -26,6 +27,8 @@ router = APIRouter()
 _JEDA_DETIK = 300
 _SIMPAN_HARI = 400
 _terakhir: dict = {}            # iface -> (monotonic, rx_byte, tx_byte)
+_deteksi: dict = {"iface": None, "pada": 0.0}   # hasil deteksi WAN otomatis, disimpan 1 jam (tabel route tidak dibaca tiap 5 menit)
+_status: dict = {"ok": None, "pesan": "Belum mengukur sejak INDESO menyala.", "pada": None}
 
 
 @inti._skema_sekali
@@ -49,33 +52,70 @@ def _iface_wan(api) -> list[str]:
     pilihan = str(inti.CONFIG.get("BW_WAN") or inti.CONFIG.get("UPSTREAM_WAN") or "").strip()
     if pilihan:
         return [x for x in re.split(r"\s*,\s*", pilihan) if x]
-    wan, _gw = inti._deteksi_wan(api)
+    if _deteksi["iface"] and time.monotonic() - _deteksi["pada"] < 3600:
+        return [_deteksi["iface"]]
+    wan = _deteksi_otomatis(api)
+    _deteksi.update(iface=wan, pada=time.monotonic())
     return [wan] if wan else []
+
+
+def _deteksi_otomatis(api) -> Optional[str]:
+    wan, _gw = inti._deteksi_wan(api)
+    if wan:
+        return wan
+    # RouterOS 6: gateway berupa IP saja; interface-nya ada di gateway-status ("x.x.x.x reachable via  ether1").
+    try:
+        for r in api.get_resource("/ip/route").get():
+            if r.get("dst-address") == "0.0.0.0/0" and str(r.get("active", "true")).lower() in ("true", "yes"):
+                m = re.search(r"reachable via\s+(\S+)", str(r.get("gateway-status") or ""))
+                if m:
+                    return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
+def _catat_status(ok: bool, pesan: str) -> None:
+    """Status pengukuran terakhir (tampil di laporan). Galat yang sama tidak ditulis ulang ke log tiap 5 menit."""
+    if not ok and (_status["ok"] is not False or _status["pesan"] != pesan):
+        inti.logger.warning(f"Laporan bandwidth: {pesan}")
+    _status.update(ok=ok, pesan=pesan, pada=datetime.now().isoformat(timespec="seconds"))
 
 
 def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -> Optional[dict]:
     """Baca counter WAN sekali. Menyimpan satu baris rata-rata sejak pembacaan sebelumnya (pembacaan pertama hanya
-    menjadi patokan). Counter yang mundur (MikroTik restart) dilewati."""
+    menjadi patokan). Counter yang mundur (MikroTik restart) atau jeda yang tidak wajar dilewati. Dengan 2 WAN, baris
+    hanya disimpan bila SEMUA WAN terbaca (supaya total tidak kurang). Waktu baris = AWAL jeda 5 menit itu, jadi
+    19:00–19:05 masuk jam 19 (jam padat), bukan 18:55–19:00."""
     sekarang, mono = sekarang or datetime.now(), time.monotonic() if mono is None else mono
-    pool = inti._mikrotik_pool()
     try:
-        api = pool.get_api()
-        ifaces = _iface_wan(api)
-        res = api.get_resource("/interface")
-        baca = {}
-        for nama in ifaces:
-            rows = res.get(name=nama)
-            if rows:
-                baca[nama] = (int(rows[0].get("rx-byte") or 0), int(rows[0].get("tx-byte") or 0))
-    finally:
+        pool = inti._mikrotik_pool()
         try:
-            pool.disconnect()
-        except Exception:
-            pass
-    if not baca:
+            api = pool.get_api()
+            ifaces = _iface_wan(api)
+            res = api.get_resource("/interface")
+            baca = {}
+            for nama in ifaces:
+                rows = res.get(name=nama)
+                if rows:
+                    baca[nama] = (int(rows[0].get("rx-byte") or 0), int(rows[0].get("tx-byte") or 0))
+        finally:
+            try:
+                pool.disconnect()
+            except Exception:
+                pass
+    except Exception as e:
+        _catat_status(False, f"MikroTik pusat tidak bisa dibaca ({str(e)[:120]})")
+        return None
+    if not ifaces:
+        _catat_status(False, "Interface WAN tidak terdeteksi. Isi Pengaturan → Interface WAN ke ISP induk (mis. ether1).")
+        return None
+    hilang = [n for n in ifaces if n not in baca]
+    if hilang:
+        _catat_status(False, f"Interface {', '.join(hilang)} tidak ada di MikroTik. Periksa Pengaturan → Interface WAN.")
         return None
     rx = tx = 0.0
-    detik_pakai = None
+    jeda = []
     for nama, (r, t) in baca.items():
         lama = _terakhir.get(nama)
         _terakhir[nama] = (mono, r, t)
@@ -83,13 +123,16 @@ def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -
             continue
         detik = mono - lama[0]
         if detik < 60 or detik > 3 * _JEDA_DETIK or r < lama[1] or t < lama[2]:
-            continue                                  # terlalu dekat/terputus lama/counter reset
+            continue                                  # terlalu dekat / terputus lama / counter reset
         rx += (r - lama[1]) * 8 / detik / 1e6
         tx += (t - lama[2]) * 8 / detik / 1e6
-        detik_pakai = detik
-    if detik_pakai is None:
+        jeda.append(detik)
+    if len(jeda) != len(baca):
+        _catat_status(True, f"Patokan counter {', '.join(baca)} diambil; angka pertama tersimpan 5 menit lagi.")
         return None
-    baris = {"ts": sekarang.isoformat(timespec="seconds"), "detik": int(round(detik_pakai)),
+    detik_pakai = sum(jeda) / len(jeda)
+    awal = sekarang - timedelta(seconds=detik_pakai)
+    baris = {"ts": awal.isoformat(timespec="seconds"), "detik": int(round(detik_pakai)),
              "unduh_mbps": round(rx, 2), "unggah_mbps": round(tx, 2), "iface": ",".join(baca)}
     with inti.db("riwayat", polos=True) as conn:
         _skema_bw(conn)
@@ -98,6 +141,8 @@ def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -
         conn.execute("DELETE FROM bw_wan WHERE ts < ?",
                      ((sekarang - timedelta(days=_SIMPAN_HARI)).isoformat(timespec="seconds"),))
         conn.commit()
+    _catat_status(True, f"Terakhir tercatat: unduh {baris['unduh_mbps']} Mbps, unggah {baris['unggah_mbps']} Mbps "
+                        f"({baris['iface']}).")
     return baris
 
 
@@ -108,15 +153,16 @@ async def bw_loop():
             if inti.CONFIG.get("BW_PANTAU", "ya") == "ya":
                 await asyncio.to_thread(ukur_bw)
         except Exception as e:
-            inti.logger.warning(f"Laporan bandwidth: gagal baca counter WAN ({e})")
+            _catat_status(False, f"gagal mencatat ({str(e)[:120]})")
         await asyncio.sleep(_JEDA_DETIK)
 
 
 def _p95(xs: list) -> Optional[float]:
+    """Persentil ke-95 (nearest-rank): nilai ke-⌈0,95·n⌉ dari yang terkecil. 5% sampel tertinggi (spike) dibuang."""
     if not xs:
         return None
     xs = sorted(xs)
-    return round(xs[min(len(xs) - 1, int(len(xs) * 0.95))], 1)
+    return round(xs[max(0, math.ceil(len(xs) * 0.95) - 1)], 1)
 
 
 def _rata(xs: list) -> Optional[float]:
@@ -187,6 +233,7 @@ def bw_laporan(request: Request, periode: Optional[str] = None):
     lap["pantau"] = inti.CONFIG.get("BW_PANTAU", "ya") == "ya"
     lap["wan"] = str(inti.CONFIG.get("BW_WAN") or inti.CONFIG.get("UPSTREAM_WAN") or "") or "otomatis (default route)"
     lap["kapasitas_mbps"] = inti.CONFIG.get("UPSTREAM_KAPASITAS_MBPS") or None
+    lap["status"] = dict(_status)
     return lap
 
 

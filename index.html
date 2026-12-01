@@ -1009,13 +1009,14 @@ async function openUpstream(){ $('upstreamModal').classList.add('show'); if(saya
 async function muatBw(){
  const per=$('bwPeriode').value||new Date().toLocaleDateString('sv-SE').slice(0,7); $('bwEkspor').href='/api/bandwidth/ekspor?periode='+per;
  let d; try{ d=await jsonAtauError(await fetch('/api/bandwidth?periode='+per,{cache:'no-store'})); }catch(e){ $('bwIsi').innerHTML='<div class="plSub">Gagal memuat: '+esc(e.message)+'</div>'; return; }
+ const st=d.status&&d.status.ok===false?'<div class="plSub" style="color:#b45309;margin-bottom:6px">⚠️ '+esc(d.status.pesan)+'</div>':'';
  const r=d.ringkas, f=x=>x==null?'—':Number(x).toLocaleString('id-ID',{maximumFractionDigits:1}), j=d.jam_padat, jp=String(j[0]).padStart(2,'0')+':00–'+String((j[j.length-1]+1)%24).padStart(2,'0')+':00';
- if(!r.sampel){ $('bwIsi').innerHTML='<div class="plSub">Belum ada data bulan ini. '+(d.pantau?'Data mulai terkumpul tiap 5 menit sejak INDESO di-update.':'Pencatatan mati: nyalakan di Pengaturan → "Catat pemakaian bandwidth WAN".')+'</div>'; return; }
+ if(!r.sampel){ $('bwIsi').innerHTML=st+'<div class="plSub">Belum ada data bulan ini. '+(d.pantau?'Data mulai terkumpul tiap 5 menit sejak INDESO di-update.':'Pencatatan mati: nyalakan di Pengaturan → "Catat pemakaian bandwidth WAN".')+'</div>'; return; }
  const kotak=(l,v,s)=>`<div class="blBox"><small>${l}</small><b>${v}</b>${s?`<div class="plSub">${s}</div>`:''}</div>`;
  let h='<div class="khSum upSum">'+kotak('P95 jam padat',r.p95_padat==null?'—':f(r.p95_padat)+' Mbps',r.p95_padat==null?'belum ada data jam '+jp:'dasar tawar · '+jp)+kotak('Rata-rata jam padat',r.rata_padat==null?'—':f(r.rata_padat)+' Mbps')+kotak('Puncak 5 menit',f(r.puncak)+' Mbps',r.puncak_waktu?esc(r.puncak_waktu.replace('T',' ').slice(0,16)):'')+kotak('Rata-rata 24 jam',f(r.rata_24jam)+' Mbps','P95 '+f(r.p95_24jam))+'</div>';
  h+='<div class="plSub" style="margin-top:6px">Kuota unduh '+f(r.kuota_unduh_gb)+' GB · unggah '+f(r.kuota_unggah_gb)+' GB · unggah jam padat rata '+f(r.unggah_rata_padat)+' Mbps · cakupan data '+r.cakupan_persen+'%'+(r.cakupan_persen<80?' (masih sedikit; angka makin kuat setelah sebulan penuh)':'')+' · WAN: '+esc(d.wan)+'</div>';
  h+='<div style="margin-top:8px">'+d.harian.slice().reverse().map(x=>`<div class="plRow" style="cursor:default"><div><div class="plName">${esc(tglPendek(x.tanggal))}</div><div class="plSub">jam padat rata ${f(x.rata_padat)} · P95 ${f(x.p95_padat)} Mbps · ${f(x.kuota_gb)} GB</div></div><div class="plSub" style="text-align:right">puncak <b>${f(x.puncak)}</b> Mbps<br>${esc(x.puncak_jam)}</div></div>`).join('')+'</div>';
- $('bwIsi').innerHTML=h;
+ $('bwIsi').innerHTML=st+h;
 }
 async function muatUpstream(j){
  up.jam=j; document.querySelectorAll('#upstreamModal .khJam button[data-j]').forEach(b=>b.classList.toggle('on',+b.dataset.j===j));
