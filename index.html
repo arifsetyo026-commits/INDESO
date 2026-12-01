@@ -3778,7 +3778,7 @@ function psRender(){
    <label>Teknisi yang memasang</label><input id="psTek" maxlength="80" list="psTekL" placeholder="mis. Arif, Budi"><datalist id="psTekL">${teknisi.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
    <label>ODP / tiang <span class="plSub">(opsional)</span></label><input id="psOdp" maxlength="60" placeholder="mis. ODP-03 port 5">
    <label>ONU <span class="plSub">(opsional: merek / SN)</span></label><input id="psOnu" maxlength="60" placeholder="mis. ZTE F609 ZTEG1234ABCD">
-   <label>Biaya pasang dibayar pelanggan (Rp) <span class="plSub">(0 bila gratis)</span></label><input id="psBiaya" type="number" min="0" step="1000" inputmode="numeric" value="0">
+   <label>Biaya pasang dibayar pelanggan (Rp) <span class="plSub">(0 bila gratis)</span></label><input id="psBiaya" type="number" min="0" step="1000" inputmode="numeric" value="0"><label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-top:4px"><input type="checkbox" id="psKas" checked style="width:auto"> Catat otomatis sebagai kas masuk di Keuangan <span class="plSub">(matikan bila sudah dicatat manual)</span></label>
    <label>Material yang dipakai</label><div id="psBaris"></div><button type="button" class="btnS" onclick="psTambahBaris()">+ Tambah material</button>
    <div class="kuPanel" id="psTotal" style="margin:10px 0;background:#f7faf8"></div>
    <label>Catatan <span class="plSub">(opsional)</span></label><input id="psCat" maxlength="300" placeholder="mis. tarik kabel dari tiang depan masjid">
@@ -3803,14 +3803,14 @@ function psHitung(){
 }
 async function psSimpan(btn){
  const item=psItem().map(({barang_id,jumlah})=>({barang_id,jumlah})), body={username:$('psUser').value,tanggal:$('psTgl').value,teknisi:$('psTek').value.trim(),
-  odp:$('psOdp').value.trim()||null,onu:$('psOnu').value.trim()||null,biaya_pasang:Number($('psBiaya').value||0),catatan:$('psCat').value.trim()||null,item};
+  odp:$('psOdp').value.trim()||null,onu:$('psOnu').value.trim()||null,biaya_pasang:Number($('psBiaya').value||0),catat_kas:!!($('psKas')||{checked:true}).checked,catatan:$('psCat').value.trim()||null,item};
  if(!body.username){ psPesan('Pilih pelanggannya.'); return; } if(body.teknisi.length<2){ psPesan('Isi nama teknisi yang memasang.'); return; }
  if(!item.length){ psPesan('Isi material yang dipakai.'); return; }
  const p=ps.data.pelanggan.find(x=>x.username===body.username);
  if(p&&p.sudah_dicatat&&!confirm((p.nama||p.username)+' sudah pernah dicatat pemasangannya. Catat lagi (mis. pindah rumah / pasang ulang)?')) return;
  btn.disabled=true;
  try{ const r=await jsonAtauError(await fetch('/api/pemasangan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
-  ps.user=null; ps.periode=body.tanggal.slice(0,7); await psMuat(); psTab('daftar'); psPesan('✅ Pemasangan #'+r.id+' tercatat: material '+rp(r.biaya_material)+'. Sudah dikabarkan ke grup Telegram.',true); }
+  ps.user=null; ps.periode=body.tanggal.slice(0,7); await psMuat(); psTab('daftar'); psPesan('✅ Pemasangan #'+r.id+' tercatat: material '+rp(r.biaya_material)+(r.kas_nomor?' · biaya pasang masuk kas ('+r.kas_nomor+')':'')+'. Sudah dikabarkan ke grup Telegram.',true); }
  catch(e){ psPesan('Gagal: '+e.message); btn.disabled=false; }
 }
 async function psBatal(id){

@@ -5615,9 +5615,11 @@ def keuangan_keseluruhan(request: Request):
         # Bunga cicilan yang jatuh tempo setelah bulan ini belum menjadi beban, jadi juga belum
         # menjadi kewajiban yang sudah terjadi (dikurangkan dari sisa utang di neraca).
         bunga_tangguh = _bunga_diakui(conn, _batas_periode(periode_ini)[1], "9999-12-31")[0]
+        # Piutang = tagihan belum dibayar s/d bulan berjalan. Tagihan bulan depan yang sudah dibuat lebih dulu belum jatuh
+        # tempo, jadi belum piutang (sama dengan Ikhtisar Bulanan).
         piutang = conn.execute(
             "SELECT COALESCE(SUM(t.jumlah),0), COUNT(*), COUNT(DISTINCT t.username) FROM tagihan t "
-            "JOIN pelanggan p ON p.username = t.username WHERE t.status='belum'").fetchone()
+            "JOIN pelanggan p ON p.username = t.username WHERE t.status='belum' AND t.periode <= ?", (periode_ini,)).fetchone()
         pelanggan = conn.execute(
             "SELECT SUM(status='aktif' AND gratis=0), SUM(status='aktif' AND gratis=1), SUM(status='berhenti') FROM pelanggan").fetchone()
         jml_trx = conn.execute("SELECT COUNT(*) FROM transaksi WHERE status='aktif'").fetchone()[0]
