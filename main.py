@@ -37,6 +37,7 @@ import functools
 import io
 import hashlib
 import json
+import math
 import logging
 import os
 import secrets
@@ -12231,9 +12232,9 @@ def _statistik_trafik(rows: list, kapasitas: float) -> Optional[dict]:
     if not data:
         return None
 
-    def p95(xs):
+    def p95(xs):                     # nearest-rank: nilai ke-⌈0,95·n⌉ (sampel sedikit = mendekati puncak)
         xs = sorted(xs)
-        return round(xs[min(len(xs) - 1, int(len(xs) * 0.95))], 1)
+        return round(xs[max(0, math.ceil(len(xs) * 0.95) - 1)], 1)
     nilai = [rx for _, rx in data]
     per_jam: dict = {}
     for ts, rx in data:
