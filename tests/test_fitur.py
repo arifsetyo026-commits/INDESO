@@ -5057,3 +5057,33 @@ def test_redeem_komisi_mitra(siap):
     rid3 = m.post("/api/mitra/redeem", json={"jumlah": 1000}).json()["id"]
     assert m.post(f"/api/mitra/redeem/{rid3}/batal").status_code == 200
     assert o.post(f"/api/keuangan/redeem/{rid3}/setujui", json={}).status_code == 409
+
+
+def test_biaya_pasang_masuk_kas_dan_piutang_kumulatif(siap):
+    """Biaya pasang dari Pemasangan otomatis jadi kas masuk (pendapatan) di Keuangan, ikut batal bila pemasangan
+    dibatalkan, dan bisa dimatikan (sudah dicatat manual). Piutang Ikhtisar Kumulatif tidak memuat tagihan bulan depan."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    bid = o.post("/api/gudang/barang", json={"nama": "Dropcore", "satuan": "meter", "stok_awal": 500, "harga": 1200}).json()["id"]
+    sebelum = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    isi = {"username": "budi", "teknisi": "Arif", "biaya_pasang": 250000, "item": [{"barang_id": bid, "jumlah": 50}]}
+    r = k.post("/api/pemasangan", json=isi).json()
+    assert r["kas_nomor"]
+    ring = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    assert ring["pendapatan_lain"] == sebelum["pendapatan_lain"] + 250000
+    assert ring["saldo_akhir"] == sebelum["saldo_akhir"] + 250000
+    trx = [t for t in o.get(f"/api/keuangan/transaksi?periode={per}").json()["transaksi"] if "Biaya pasang budi" in (t["keterangan"] or "")]
+    assert len(trx) == 1 and trx[0]["jenis"] == "masuk" and trx[0]["lokasi"] is None
+    # batal pemasangan: kas masuk ikut batal
+    assert o.post(f"/api/pemasangan/{r['id']}/batal", json={"alasan": "salah input"}).status_code == 200
+    assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["pendapatan_lain"] == sebelum["pendapatan_lain"]
+    # sudah dicatat manual: tidak dicatat lagi
+    r2 = k.post("/api/pemasangan", json=dict(isi, catat_kas=False)).json()
+    assert r2["kas_nomor"] is None
+    assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["pendapatan_lain"] == sebelum["pendapatan_lain"]
+    # piutang kumulatif: tagihan bulan depan (dibuat lebih dulu) belum piutang
+    o.post(f"/api/tagihan/buat?periode={per}")
+    p_ini = o.get("/api/keuangan/keseluruhan").json()["piutang"]["total"]
+    o.post(f"/api/tagihan/buat?periode={main._geser_periode(per, 1)}")
+    assert o.get("/api/keuangan/keseluruhan").json()["piutang"]["total"] == p_ini

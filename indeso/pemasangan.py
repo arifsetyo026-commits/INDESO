@@ -29,6 +29,26 @@ def _skema_pemasangan(conn) -> None:
         batal_pada TEXT)""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pemasangan_tanggal ON pemasangan(tanggal)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pemasangan_user ON pemasangan(username)")
+    if "transaksi_id" not in [r[1] for r in conn.execute("PRAGMA table_info(pemasangan)")]:
+        conn.execute("ALTER TABLE pemasangan ADD COLUMN transaksi_id INTEGER")   # kas masuk biaya pasang (Keuangan)
+
+
+_KAT_BIAYA_PASANG = "Pendapatan biaya pasang"
+
+
+def _catat_biaya_pasang(conn, pid: int, username: str, lokasi: int, tanggal: str, jumlah: int, oleh: str) -> tuple[int, str]:
+    """Biaya pasang yang dibayar pelanggan = pendapatan (kas masuk). Pelanggan wilayah: masuk kas wilayahnya (sama seperti
+    pembayaran tagihan), Pusat: kas Pusat. Tidak boleh di bulan yang bukunya sudah ditutup."""
+    inti._wajib_buku_terbuka(conn, tanggal)
+    kat = conn.execute("SELECT id FROM kategori_kas WHERE nama = ? AND jenis = 'masuk'", (_KAT_BIAYA_PASANG,)).fetchone()
+    kid = kat[0] if kat else conn.execute("INSERT INTO kategori_kas (nama, jenis, pengaruh_laba) VALUES (?, 'masuk', 1)",
+                                          (_KAT_BIAYA_PASANG,)).lastrowid
+    tid = conn.execute(
+        "INSERT INTO transaksi (tanggal, jenis, kategori_id, jumlah, metode, keterangan, dicatat_oleh, dicatat_pada, lokasi) "
+        "VALUES (?, 'masuk', ?, ?, 'tunai', ?, ?, ?, ?)",
+        (tanggal, kid, jumlah, f"Biaya pasang {username} (pemasangan #{pid})", oleh,
+         datetime.now().strftime("%Y-%m-%d %H:%M:%S"), lokasi if lokasi and lokasi != 1 else None)).lastrowid
+    return tid, inti._beri_nomor(conn, tid)
 
 
 def _siapkan_pemasangan(conn) -> None:
@@ -111,6 +131,7 @@ class PemasanganIn(BaseModel):
     odp: Optional[str] = None
     onu: Optional[str] = None
     biaya_pasang: int = 0
+    catat_kas: bool = True             # biaya pasang otomatis tercatat sebagai kas masuk di Keuangan
     catatan: Optional[str] = None
     item: list[PemasanganItem]
 
@@ -138,7 +159,7 @@ def pemasangan_catat(d: PemasanganIn, request: Request):
     sekarang = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with inti.db() as conn:
         _siapkan_pemasangan(conn)
-        p = conn.execute("SELECT username, nama FROM pelanggan WHERE username = ? COLLATE NOCASE", (user,)).fetchone()
+        p = conn.execute("SELECT username, nama, lokasi FROM pelanggan WHERE username = ? COLLATE NOCASE", (user,)).fetchone()
         if not p:
             raise HTTPException(status_code=404, detail=f"Pelanggan {user} tidak ditemukan.")
         user = p["username"]
@@ -148,10 +169,15 @@ def pemasangan_catat(d: PemasanganIn, request: Request):
                            (user, tanggal, teknisi, odp, onu, int(d.biaya_pasang), catatan, oleh, sekarang)).lastrowid
         hasil = _gudang_keluar(conn, [i.model_dump() for i in d.item], user, oleh, tanggal, f"Pemasangan #{pid}",
                                pemasangan_id=pid)
+        nomor = None
+        if d.biaya_pasang and d.catat_kas:
+            tid, nomor = _catat_biaya_pasang(conn, pid, user, p["lokasi"], tanggal, int(d.biaya_pasang), oleh)
+            conn.execute("UPDATE pemasangan SET transaksi_id = ? WHERE id = ?", (tid, pid))
         conn.commit()
     biaya = sum(round(h["jumlah"] * h["harga_satuan"]) for h in hasil)
     inti.catat_aktivitas(oleh, "pemasangan", f"#{pid} {user}: teknisi {teknisi}, {len(hasil)} jenis material {_rp(biaya)}"
-                         + (f", biaya pasang {_rp(d.biaya_pasang)}" if d.biaya_pasang else ""))
+                         + (f", biaya pasang {_rp(d.biaya_pasang)}" if d.biaya_pasang else "")
+                         + (f" (kas masuk {nomor})" if nomor else ""))
     inti.send_telegram_message(
         f"🔧 <b>Pemasangan #{pid}</b> · {_esc(p['nama'] or user)} ({_esc(user)})\n"
         f"Tanggal {_esc(tanggal)} · teknisi {_esc(teknisi)}"
@@ -161,7 +187,7 @@ def pemasangan_catat(d: PemasanganIn, request: Request):
         + (f" · biaya pasang dibayar pelanggan <b>{_rp(d.biaya_pasang)}</b>" if d.biaya_pasang else "")
         + f"\nDicatat oleh {_esc(oleh)}")
     _kabar_stok_menipis(hasil)
-    return {"ok": True, "id": pid, "biaya_material": biaya, "hasil": hasil}
+    return {"ok": True, "id": pid, "biaya_material": biaya, "hasil": hasil, "kas_nomor": nomor}
 
 
 class PemasanganBatalIn(BaseModel):
@@ -182,6 +208,12 @@ def pemasangan_batal(pid: int, d: PemasanganBatalIn, request: Request):
         s = conn.execute("SELECT * FROM pemasangan WHERE id = ?", (pid,)).fetchone()
         if not s or s["status"] != "aktif":
             raise HTTPException(status_code=404, detail="Pemasangan tidak ditemukan atau sudah dibatalkan.")
+        if s["transaksi_id"]:                       # kas masuk biaya pasang ikut dibatalkan
+            t = conn.execute("SELECT tanggal, status FROM transaksi WHERE id = ?", (s["transaksi_id"],)).fetchone()
+            if t and t["status"] == "aktif":
+                inti._wajib_buku_terbuka(conn, t["tanggal"])
+                conn.execute("UPDATE transaksi SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
+                             (oleh, sekarang, f"Pemasangan #{pid} dibatalkan: {alasan[:150]}", s["transaksi_id"]))
         conn.execute("UPDATE pemasangan SET status='batal', batal_alasan=?, batal_oleh=?, batal_pada=? WHERE id=?",
                      (alasan[:200], oleh, sekarang, pid))
         conn.execute("UPDATE gudang_mutasi SET status='batal', batal_alasan=?, batal_oleh=?, batal_pada=? "
