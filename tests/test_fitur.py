@@ -1515,6 +1515,16 @@ def test_valuasi(siap):
     assert v["arpu"] == round(v["mrr"] / v["pelanggan_berbayar"])
     assert v["nilai_buku"] == v["kas"] + v["aset_tetap_buku"] - v["utang"]
     assert len(v["bulan_dihitung"]) >= 1 and v["ebitda_tahunan"] == v["rata_bulanan"]["ebitda"] * 12
+    assert not v["ttm"] and set(v["kualitas"]) >= {"churn_bulanan", "tingkat_tagih", "pertumbuhan_6_bulan",
+                                                     "margin_ebitda", "bulan_data"}
+    # MRR bersih: diskon pelanggan mengurangi pendapatan berulang
+    p = next(x for x in o.get("/api/data-pelanggan").json()["pelanggan"] if x["status"] == "aktif" and not x["gratis"])
+    o.put(f"/api/data-pelanggan/{p['username']}", json={"nama": p["nama"], "paket_id": p["paket_id"], "gratis": False,
+                                                       "status": "aktif", "atur_secret": False, "diskon": 25000})
+    v2 = o.get("/api/keuangan/valuasi").json()
+    assert v2["mrr"] == v["mrr"] - 25000 and v2["mrr_kotor"] == v["mrr_kotor"]
+    # ebitda = laba + penyusutan + bunga - bagian admin wilayah
+    assert all(b["ebitda"] == b["laba"] + b["penyusutan"] + b["bunga"] - b["bagian_admin_wilayah"] for b in v2["bulan_dihitung"])
 
 
 def test_keandalan_backup_harian_healthz_dan_bayar_ganda(siap):

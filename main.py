@@ -5487,16 +5487,21 @@ def keuangan_laporan(periode: str, request: Request):
 
 @app.get("/api/keuangan/valuasi")
 def keuangan_valuasi(request: Request):
-    """Bahan estimasi valuasi usaha (khusus owner). Angka pengali dipilih di layar; server hanya
-    menyediakan data: posisi keuangan, pendapatan berulang (MRR) dari pelanggan aktif, dan
-    EBITDA rata-rata bulan lengkap terakhir (maks. 3 bulan)."""
+    """Bahan valuasi usaha (khusus owner), mengikuti cara penilai usaha ISP/jasa langganan kecil:
+    - Kinerja dari 12 bulan lengkap terakhir (TTM); bila data belum setahun, run-rate bulan lengkap yang ada (x12).
+    - EBITDA = laba + penyusutan + bunga, DIKURANGI bagian admin wilayah (bagi hasil) karena itu hak pihak lain.
+      Normalisasi gaji pengelola (owner yang tidak digaji) dilakukan di layar.
+    - MRR bersih = harga paket − diskon pelanggan berbayar aktif.
+    - Indikator kualitas yang dipakai penilai untuk memilih pengali: churn, tingkat penagihan, pertumbuhan pelanggan,
+      margin EBITDA, lama data. Pengali & bobot dipilih di layar; server hanya menyediakan data."""
     _wajib_owner(request, "Valuasi hanya bisa dilihat owner.")
     hari = datetime.now()
     periode_ini = hari.strftime("%Y-%m")
     with db() as conn:
         posisi = _posisi_keuangan(conn, (hari + timedelta(days=1)).strftime("%Y-%m-%d"))
         pel = conn.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(k.harga),0) AS mrr FROM pelanggan p JOIN paket k ON k.id = p.paket_id "
+            "SELECT COUNT(*) AS n, COALESCE(SUM(MAX(0, k.harga - COALESCE(p.diskon, 0))),0) AS mrr, "
+            "COALESCE(SUM(k.harga),0) AS mrr_kotor FROM pelanggan p JOIN paket k ON k.id = p.paket_id "
             "WHERE p.status='aktif' AND p.gratis=0").fetchone()
         n_gratis = conn.execute("SELECT COUNT(*) FROM pelanggan WHERE status='aktif' AND gratis=1").fetchone()[0]
         mulai = [r[0] for r in (
@@ -5504,23 +5509,58 @@ def keuangan_valuasi(request: Request):
             conn.execute("SELECT MIN(substr(tanggal,1,7)) FROM transaksi WHERE status='aktif'").fetchone(),
             conn.execute("SELECT MIN(substr(tanggal,1,7)) FROM utang WHERE status='aktif'").fetchone()) if r[0]]
         awal_data = min(mulai) if mulai else periode_ini
-        # Bulan lengkap terakhir (bulan berjalan belum selesai); bila belum ada, pakai bulan berjalan.
+        # Bulan lengkap terakhir, maks. 12 (TTM). Bulan berjalan belum selesai; bila belum ada, pakai bulan berjalan.
         bulan = []
         p = _geser_periode(periode_ini, -1)
-        while p >= awal_data and len(bulan) < 3:
+        while p >= awal_data and len(bulan) < 12:
             bulan.append(p)
             p = _geser_periode(p, -1)
         if not bulan:
             bulan = [periode_ini]
+        # Bagian admin wilayah per bulan (bagi hasil): bukan milik pemilik usaha, jadi mengurangi EBITDA.
+        admin_wil: dict = {}
+        try:
+            for (kode,) in conn.execute("SELECT kode FROM lokasi WHERE kode != 1").fetchall():
+                for b in _bagi_hasil_wilayah(conn, kode)["bulan"]:
+                    admin_wil[b["periode"]] = admin_wil.get(b["periode"], 0) + b["bagian_admin"]
+        except sqlite3.OperationalError:
+            pass
         rinci = []
         for per in reversed(bulan):
             r = _ringkas_periode(conn, per)
             bunga = sum(k["total"] for k in r["per_kategori"] if k["nama"] == _KAT_BUNGA and k["jenis"] == "keluar")
+            adm = admin_wil.get(per, 0)
             rinci.append({"periode": per, "pendapatan": r["pendapatan"], "beban": r["beban"], "laba": r["laba"],
-                          "penyusutan": r["penyusutan"], "bunga": bunga,
-                          "ebitda": r["laba"] + r["penyusutan"] + bunga})
+                          "penyusutan": r["penyusutan"], "bunga": bunga, "bagian_admin_wilayah": adm,
+                          "ebitda": r["laba"] + r["penyusutan"] + bunga - adm})
+        # --- indikator kualitas ---
+        def aktif_pada(tgl: str) -> int:
+            return conn.execute(
+                "SELECT COUNT(*) FROM pelanggan WHERE gratis = 0 AND (tgl_pasang IS NULL OR tgl_pasang <= ?) "
+                "AND (status = 'aktif' OR (berhenti_sejak IS NOT NULL AND berhenti_sejak > ?))", (tgl, tgl)).fetchone()[0]
+        enam_lalu = _geser_periode(periode_ini, -6) + "-01"
+        aktif_6 = aktif_pada(enam_lalu)
+        berhenti_6 = conn.execute("SELECT COUNT(*) FROM pelanggan WHERE gratis = 0 AND status = 'berhenti' "
+                                  "AND berhenti_sejak >= ? AND berhenti_sejak < ?", (enam_lalu, periode_ini + "-01")).fetchone()[0]
+        rata_aktif = (aktif_6 + pel["n"]) / 2 or 1
+        churn = round(berhenti_6 / rata_aktif / 6 * 100, 2) if aktif_6 else None
+        tiga = [_geser_periode(periode_ini, -i) for i in (1, 2, 3)]
+        tg = conn.execute(f"SELECT COALESCE(SUM(jumlah),0), COALESCE(SUM(CASE WHEN status='lunas' THEN jumlah END),0) "
+                          f"FROM tagihan WHERE periode IN ({','.join('?' * 3)})", tiga).fetchone()
+        tagih = round(tg[1] * 100 / tg[0], 1) if tg[0] else None
+        tumbuh = round((pel["n"] - aktif_6) * 100 / aktif_6, 1) if aktif_6 else None
+        try:
+            pasang = conn.execute(
+                "SELECT COUNT(DISTINCT p.id), COALESCE(SUM(m.jumlah * COALESCE(m.harga_satuan, 0)),0) FROM pemasangan p "
+                "LEFT JOIN gudang_mutasi m ON m.pemasangan_id = p.id AND m.status = 'aktif' WHERE p.status = 'aktif'").fetchone()
+        except sqlite3.OperationalError:
+            pasang = (0, 0)
     n = len(rinci)
-    rata = {k: round(sum(x[k] for x in rinci) / n) for k in ("pendapatan", "laba", "ebitda")}
+    rata = {k: round(sum(x[k] for x in rinci) / n) for k in ("pendapatan", "laba", "ebitda", "bagian_admin_wilayah")}
+    ttm = n >= 12
+    ebitda_tahunan = sum(x["ebitda"] for x in rinci) if ttm else rata["ebitda"] * 12
+    pendapatan_tahunan = sum(x["pendapatan"] for x in rinci) if ttm else rata["pendapatan"] * 12
+    akhir3 = rinci[-3:]
     utang = posisi["kewajiban"].get("utang_usaha", 0) + posisi["kewajiban"].get("utang_pemilik", 0)
     return {
         "per": hari.strftime("%Y-%m-%d"), "mulai_usaha": awal_data,
@@ -5528,10 +5568,16 @@ def keuangan_valuasi(request: Request):
         "nilai_buku": posisi["total_aset"] - sum(posisi["kewajiban"].values()),
         "kas": posisi["aset"]["kas"], "aset_tetap_buku": posisi["nilai_buku_aset"], "utang": utang,
         "neraca_seimbang": posisi["seimbang"],
-        "pelanggan_berbayar": pel["n"], "pelanggan_gratis": n_gratis, "mrr": pel["mrr"],
+        "pelanggan_berbayar": pel["n"], "pelanggan_gratis": n_gratis, "mrr": pel["mrr"], "mrr_kotor": pel["mrr_kotor"],
         "arpu": round(pel["mrr"] / pel["n"]) if pel["n"] else 0, "arr": pel["mrr"] * 12,
-        "bulan_dihitung": rinci, "rata_bulanan": rata,
-        "ebitda_tahunan": rata["ebitda"] * 12,
+        "bulan_dihitung": rinci, "rata_bulanan": rata, "ttm": ttm,
+        "ebitda_tahunan": ebitda_tahunan, "pendapatan_tahunan": pendapatan_tahunan,
+        "ebitda_runrate": round(sum(x["ebitda"] for x in akhir3) / len(akhir3)) * 12,
+        "kualitas": {"churn_bulanan": churn, "berhenti_6_bulan": berhenti_6, "tingkat_tagih": tagih,
+                     "pertumbuhan_6_bulan": tumbuh, "pelanggan_6_bulan_lalu": aktif_6,
+                     "margin_ebitda": round(ebitda_tahunan * 100 / pendapatan_tahunan, 1) if pendapatan_tahunan else None,
+                     "bulan_data": n},
+        "pemasangan": {"jumlah": pasang[0], "material_rata": round(pasang[1] / pasang[0]) if pasang[0] else None},
     }
 
 
