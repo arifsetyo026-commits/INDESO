@@ -4175,6 +4175,12 @@ def ubah_data_pelanggan(username: str, d: PelangganIn, request: Request):
             hapus_rinci = conn.execute(f"SELECT periode, jumlah FROM tagihan WHERE {syarat[0]} ORDER BY periode",
                                        syarat[1]).fetchall()
             terhapus = conn.execute(f"DELETE FROM tagihan WHERE {syarat[0]}", syarat[1]).rowcount
+        # Paket/diskon/tanggal pasang dibetulkan (mis. salah input): tagihan yang belum dibayar ikut dihitung ulang.
+        sebab = [x for x, ya in (("paket", lama["paket_id"] != d.paket_id), ("diskon", (lama["diskon"] or 0) != diskon),
+                                 ("tanggal pasang", (lama["tgl_pasang"] or "") != (tgl_pasang or ""))) if ya]
+        disesuaikan, dilewati = [], []
+        if sebab and not d.gratis and status == "aktif":
+            disesuaikan, dilewati = _sesuaikan_tagihan_belum_bayar(conn, username, " & ".join(sebab) + " dibetulkan", _oleh(request))
         conn.commit()
 
     perubahan = []
@@ -4203,6 +4209,11 @@ def ubah_data_pelanggan(username: str, d: PelangganIn, request: Request):
     if terhapus:
         perubahan.append(f"{terhapus} tagihan belum bayar dihapus ({_rp(sum(r['jumlah'] for r in hapus_rinci))}: "
                          + ", ".join(f"{r['periode']} {_rp(r['jumlah'])}" for r in hapus_rinci[:12]) + ")")
+    if disesuaikan:
+        perubahan.append(f"{len(disesuaikan)} tagihan belum bayar disesuaikan: "
+                         + ", ".join(f"{x['periode']} {_rp(x['lama'])} → {_rp(x['baru'])}" for x in disesuaikan[:12]))
+    if dilewati:
+        perubahan.append("tidak disesuaikan: " + ", ".join(f"{x['periode']} ({x['alasan']})" for x in dilewati[:12]))
     if perubahan:
         catat_aktivitas(_oleh(request), "pelanggan_ubah", f"{username}: " + "; ".join(perubahan))
 
@@ -4222,7 +4233,8 @@ def ubah_data_pelanggan(username: str, d: PelangganIn, request: Request):
             catat_aktivitas(_oleh(request), "secret_tertunda", f"{username}: sinkron secret tertunda dibatalkan (status diubah)")
     if lama["status"] != status and status == "berhenti":
         _lepas_onu_pelanggan(username, "berhenti", _oleh(request))
-    return {"ok": True, "tagihan_dihapus": terhapus, "secret": secret}
+    return {"ok": True, "tagihan_dihapus": terhapus, "secret": secret, "tagihan_disesuaikan": disesuaikan,
+            "tagihan_dilewati": dilewati}
 
 
 def _atur_secret_mikrotik(username: str, nonaktif: bool) -> tuple[bool, str]:
@@ -4344,6 +4356,46 @@ def _buat_tagihan_satu(conn, username: str, periode: str) -> int:
         return 0
     return conn.execute("INSERT OR IGNORE INTO tagihan (username, periode, jumlah, jatuh_tempo, catatan) VALUES (?,?,?,?,?)",
                         (username, periode, *h)).rowcount
+
+
+def _sesuaikan_tagihan_belum_bayar(conn, username: str, sebab: str, oleh: str) -> tuple[list, list]:
+    """Paket/diskon/tanggal pasang dibetulkan: tagihan BELUM BAYAR dihitung ulang dengan data pelanggan terbaru.
+    Tidak disentuh (dilaporkan supaya dicek manual): tagihan lunas, jumlah yang diisi/diubah manual oleh admin, dan
+    tagihan yang bukti bayarnya sedang menunggu pemeriksaan (pelanggan sudah transfer sejumlah tagihan lama)."""
+    r = conn.execute("SELECT k.harga, p.diskon, p.tgl_pasang FROM pelanggan p JOIN paket k ON k.id = p.paket_id "
+                     "WHERE p.username = ? AND p.gratis = 0 AND p.status = 'aktif'", (username,)).fetchone()
+    if not r:
+        return [], []
+    menunggu = set()
+    try:
+        for k in conn.execute("SELECT tagihan_ids FROM konfirmasi_bayar WHERE username = ? AND status = 'menunggu'", (username,)):
+            menunggu |= {int(x) for x in re.findall(r"\d+", k["tagihan_ids"] or "")}
+    except sqlite3.OperationalError:
+        pass                                    # tabel konfirmasi belum ada = tidak ada yang menunggu
+    ubah, lewat = [], []
+    for t in conn.execute("SELECT * FROM tagihan WHERE username = ? AND status != 'lunas' ORDER BY periode", (username,)).fetchall():
+        cat = t["catatan"] or ""
+        if "diisi manual" in cat or "diubah Rp" in cat:
+            lewat.append({"periode": t["periode"], "jumlah": t["jumlah"], "alasan": "jumlahnya diisi/diubah manual"})
+            continue
+        if t["id"] in menunggu:
+            lewat.append({"periode": t["periode"], "jumlah": t["jumlah"], "alasan": "bukti bayar sedang diperiksa"})
+            continue
+        if "bulan pertama penuh" in cat:
+            dasar = max(0, int(r["harga"]) - int(r["diskon"] or 0))
+            h = (dasar, t["jatuh_tempo"], "bulan pertama penuh" + (f"; diskon {_rp(r['diskon'])}" if r["diskon"] else "")) if dasar else None
+        else:
+            h = _hitung_tagihan(r["harga"], r["diskon"], r["tgl_pasang"], t["periode"])
+        if not h:
+            lewat.append({"periode": t["periode"], "jumlah": t["jumlah"], "alasan": "tidak bisa dihitung ulang (cek tanggal pasang)"})
+            continue
+        if h[0] == t["jumlah"] and h[1] == t["jatuh_tempo"]:
+            continue
+        catatan = "; ".join(x for x in (h[2], f"disesuaikan {_rp(t['jumlah'])} → {_rp(h[0])} ({sebab}) oleh {oleh}") if x)
+        conn.execute("UPDATE tagihan SET jumlah = ?, jatuh_tempo = ?, catatan = ? WHERE id = ? AND status != 'lunas'",
+                     (h[0], h[1], catatan[:500], t["id"]))
+        ubah.append({"periode": t["periode"], "lama": t["jumlah"], "baru": h[0]})
+    return ubah, lewat
 
 
 def _bulan_pasang_terpotong(conn, username: str, periode: str) -> bool:

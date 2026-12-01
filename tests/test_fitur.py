@@ -848,7 +848,7 @@ def test_sop_keuangan(siap):
     kat = _kat(o)
     hari = datetime.now()
     tgl, per = hari.strftime("%Y-%m-%d"), hari.strftime("%Y-%m")
-    kemarin = (hari - timedelta(days=1)).strftime("%Y-%m-%d")
+    kemarin = max(f"{per}-01", (hari - timedelta(days=1)).strftime("%Y-%m-%d"))   # tetap di bulan yang sama (tgl 1)
     # --- pelunasan: tanggal & metode, tidak menimpa tanggal lama, batal wajib alasan
     o.post(f"/api/tagihan/buat?periode={per}")
     t = o.get(f"/api/tagihan?periode={per}").json()["tagihan"][0]
@@ -4881,9 +4881,40 @@ def test_mitra_pelanggan_baru_tetap_tampil(siap):
     per = datetime.now().strftime("%Y-%m")
     sebelum = o.get(f"/api/mitra/pelanggan?periode={per}").json()
     assert o.post("/api/data-pelanggan", json={"username": "baru1", "nama": "Pelanggan Baru", "paket_id": 1, "koneksi": "ap",
-                                               "tgl_pasang": f"{per}-02", "tagih_bulan_ini": False}).status_code == 200
+                                               "tgl_pasang": f"{per}-01", "tagih_bulan_ini": False}).status_code == 200
     d = o.get(f"/api/mitra/pelanggan?periode={per}").json()
     p = next(x for x in d["pelanggan"] if x["username"] == "baru1")
     assert p["baru"] is True and p["komisi_mulai"] == main._geser_periode(per, 1)
     assert len(d["pelanggan"]) == len(sebelum["pelanggan"]) + 1
     assert d["insentif"]["total"] == sebelum["insentif"]["total"]
+
+
+def test_paket_dibetulkan_tagihan_ikut(siap):
+    """Salah paket & tagihan terlanjur dibuat: saat paket (atau diskon) dibetulkan, tagihan BELUM BAYAR dihitung
+    ulang. Tagihan lunas dan jumlah yang diubah manual tidak disentuh (dilaporkan untuk dicek)."""
+    main, o, k, m = siap
+    ini = datetime.now().strftime("%Y-%m")
+    lalu = main._geser_periode(ini, -1)
+    for per in (lalu, ini):
+        o.post(f"/api/tagihan/buat?periode={per}")
+    tg = lambda u, p: next(x for x in o.get(f"/api/tagihan?periode={p}").json()["tagihan"] if x["username"] == u)
+    u = tg("ani", ini)["username"]
+    p = next(x for x in o.get("/api/data-pelanggan").json()["pelanggan"] if x["username"] == u)
+    harga = {1: 150000, 2: 200000}
+    asal, benar = p["paket_id"], 3 - p["paket_id"]
+    assert tg(u, ini)["jumlah"] == harga[asal]
+    o.post(f"/api/tagihan/{tg(u, lalu)['id']}/lunas")                   # bulan lalu sudah lunas: tidak boleh berubah
+    dasar = {"nama": p["nama"], "gratis": False, "status": "aktif", "atur_secret": False}
+    r = k.put(f"/api/data-pelanggan/{u}", json={**dasar, "paket_id": benar})
+    assert r.status_code == 200, r.text
+    assert r.json()["tagihan_disesuaikan"] == [{"periode": ini, "lama": harga[asal], "baru": harga[benar]}]
+    assert tg(u, ini)["jumlah"] == harga[benar] and "disesuaikan" in tg(u, ini)["catatan"]
+    assert tg(u, lalu)["jumlah"] == harga[asal] and tg(u, lalu)["status"] == "lunas"
+    # diskon ikut dihitung
+    assert k.put(f"/api/data-pelanggan/{u}", json={**dasar, "paket_id": benar, "diskon": 20000}).json()["tagihan_disesuaikan"][0]["baru"] == harga[benar] - 20000
+    # jumlah yang diubah manual tidak ditimpa
+    k.post(f"/api/tagihan/{tg(u, ini)['id']}/jumlah", json={"jumlah": 99000, "alasan": "kesepakatan khusus"})
+    r = k.put(f"/api/data-pelanggan/{u}", json={**dasar, "paket_id": asal, "diskon": 0}).json()
+    assert r["tagihan_disesuaikan"] == [] and r["tagihan_dilewati"][0]["periode"] == ini and tg(u, ini)["jumlah"] == 99000
+    # ubah kontak saja: tagihan tidak disentuh
+    assert k.put(f"/api/data-pelanggan/{u}", json={**dasar, "paket_id": asal, "diskon": 0, "alamat": "Rt 2"}).json()["tagihan_dilewati"] == []
