@@ -2862,42 +2862,70 @@ async function kosongkanKeuangan(btn){
  }catch(e){ kuPesan(e.message); btn.disabled=false; }
 }
 // ===== Valuasi (estimasi, khusus owner) =====
-const VAL_BAWAAN={arr:[1,1.5,2.5],ebitda:[3,4,5]};
-function pengaliVal(){ try{ const v=JSON.parse(localStorage.getItem('indesoPengali')||'null'); if(v&&v.arr&&v.ebitda) return v; }catch(e){} return JSON.parse(JSON.stringify(VAL_BAWAAN)); }
+// Cara penilai usaha ISP/jasa langganan kecil: metode utama kelipatan EBITDA yang DINORMALISASI (dikurangi gaji wajar
+// pengelola bila owner tidak digaji), pembanding kelipatan pendapatan berulang (ARR), lantai nilai aset (nilai buku).
+// Posisi pengali di dalam kisaran dipilih dari kualitas usaha: churn, penagihan, pertumbuhan, margin, lama data.
+const VAL_BAWAAN={ebitda:[3,4.5,6],arr:[0.8,1.3,2],gaji:0};
+function aturVal(){ try{ const v=JSON.parse(localStorage.getItem('indesoValuasi')||'null'); if(v&&v.ebitda&&v.arr) return Object.assign(JSON.parse(JSON.stringify(VAL_BAWAAN)),v); }catch(e){} return JSON.parse(JSON.stringify(VAL_BAWAAN)); }
 async function muatValuasi(){
  const el=$('kuValuasi'); el.innerHTML='<div class="muted">Menghitung…</div>';
  try{ ku.val=await jsonAtauError(await fetch('/api/keuangan/valuasi',{cache:'no-store'})); }catch(e){ el.innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; return; }
  gambarValuasi();
 }
-function ubahPengali(jenis,i,v){ const P=pengaliVal(); const n=parseFloat(String(v).replace(',','.')); if(!(n>=0)) return; P[jenis][i]=n;
- try{ localStorage.setItem('indesoPengali',JSON.stringify(P)); }catch(e){} gambarValuasi(); }
+function ubahVal(jenis,i,v){ const P=aturVal(); const n=parseFloat(String(v).replace(/\./g,'').replace(',','.')); if(!(n>=0)) return;
+ if(jenis==='gaji') P.gaji=Math.round(n); else P[jenis][i]=n;
+ try{ localStorage.setItem('indesoValuasi',JSON.stringify(P)); }catch(e){} gambarValuasi(); }
+function resetVal(){ try{ localStorage.removeItem('indesoValuasi'); }catch(e){} gambarValuasi(); }
 function gambarValuasi(){
- const d=ku.val, P=pengaliVal(), el=$('kuValuasi'); if(!d) return;
- const ekuitas=ev=>ev+d.kas-d.utang;         // nilai usaha (EV) -> nilai bagi pemilik
- const arr=P.arr.map(k=>ekuitas(d.arr*k)), ebitdaOk=d.ebitda_tahunan>0, ebt=P.ebitda.map(k=>ekuitas(d.ebitda_tahunan*k));
- const valid=[arr].concat(ebitdaOk?[ebt]:[]);
- const rendah=Math.max(d.nilai_buku,Math.min(...valid.map(x=>x[0]))), tinggi=Math.max(...valid.map(x=>x[2]),d.nilai_buku);
- const inp=(j,i)=>`<input inputmode="decimal" value="${String(P[j][i]).replace('.',',')}" onchange="ubahPengali('${j}',${i},this.value)" style="width:52px;border:1px solid var(--line);border-radius:7px;padding:3px 5px;text-align:right"> ×`;
- let h=`<div class="kuPanel" style="margin-bottom:10px;border-color:#bfe6cb;background:#f3faf5"><h4>Estimasi nilai usaha (indikatif)</h4>
-  <div style="font-size:var(--fs-2xl);font-weight:800;color:${tinggi<0?'#b42318':'#067d40'};line-height:1.2">${rendah===tinggi?rp(rendah):rp(rendah)+' – '+rp(tinggi)}</div>
-  <div class="plSub">Per ${esc(tglPanjang(d.per))} · usaha berjalan ${d.umur_bulan} bulan. Batas bawah tidak di bawah nilai buku; batas atas dari metode yang paling tinggi. Ini perkiraan untuk bahan negosiasi/perencanaan, <b>bukan penilaian resmi</b> (appraisal).</div></div>`;
- h+='<div class="kuKpi">'+kotakKu('Pelanggan berbayar',String(d.pelanggan_berbayar),d.pelanggan_gratis?d.pelanggan_gratis+' gratis tidak dihitung':'')
-  +kotakKu('Pendapatan berulang / bulan (MRR)',rp(d.mrr),'ARPU '+rp(d.arpu)+' per pelanggan')
-  +kotakKu('Setahun (ARR)',rp(d.arr),'MRR × 12')
+ const d=ku.val, P=aturVal(), el=$('kuValuasi'); if(!d) return;
+ const q=d.kualitas, gajiTh=P.gaji*12, ebitdaAdj=d.ebitda_tahunan-gajiTh;
+ const marginAdj=d.pendapatan_tahunan?Math.round(ebitdaAdj*1000/d.pendapatan_tahunan)/10:null;
+ const pct=v=>v==null?'—':String(v).replace('.',',')+'%';
+ // Faktor kualitas: 2 = baik, 1 = sedang, 0 = berisiko, null = belum ada data.
+ const F=[
+  {n:'Pelanggan berhenti (churn) per bulan',v:pct(q.churn_bulanan),s:q.churn_bulanan==null?null:q.churn_bulanan<=1.5?2:q.churn_bulanan<=3?1:0,k:'≤1,5% baik · 1,5–3% sedang · >3% berisiko',x:q.berhenti_6_bulan+' berhenti dalam 6 bulan'},
+  {n:'Tingkat penagihan (3 bulan terakhir)',v:pct(q.tingkat_tagih),s:q.tingkat_tagih==null?null:q.tingkat_tagih>=95?2:q.tingkat_tagih>=85?1:0,k:'≥95% baik · 85–95% sedang · <85% berisiko'},
+  {n:'Pertumbuhan pelanggan (6 bulan)',v:q.pertumbuhan_6_bulan==null?'—':(q.pertumbuhan_6_bulan>0?'+':'')+pct(q.pertumbuhan_6_bulan),s:q.pertumbuhan_6_bulan==null?null:q.pertumbuhan_6_bulan>=10?2:q.pertumbuhan_6_bulan>=0?1:0,k:'≥10% baik · 0–10% sedang · menyusut berisiko',x:q.pelanggan_6_bulan_lalu+' → '+d.pelanggan_berbayar+' pelanggan'},
+  {n:'Margin EBITDA (setelah gaji pengelola)',v:pct(marginAdj),s:marginAdj==null?null:marginAdj>=40?2:marginAdj>=20?1:0,k:'≥40% baik · 20–40% sedang · <20% berisiko'},
+  {n:'Lama data keuangan',v:q.bulan_data+' bulan',s:q.bulan_data>=12?2:q.bulan_data>=6?1:0,k:'≥12 bulan baik · 6–11 sedang · <6 bulan belum meyakinkan'}];
+ const ada=F.filter(f=>f.s!=null), t=ada.length?ada.reduce((a,f)=>a+f.s,0)/(ada.length*2):0.5;
+ const pilih=r=>t<=0.5?r[0]+(r[1]-r[0])*t*2:r[1]+(r[2]-r[1])*(t-0.5)*2;            // posisi pengali menurut kualitas
+ const tiga=(dasar,r)=>[dasar*r[0],dasar*pilih(r),dasar*r[2]];
+ const evA=tiga(d.arr,P.arr), laba=ebitdaAdj>0, evE=laba?tiga(ebitdaAdj,P.ebitda):null;
+ // Usaha berlaba: 70% EBITDA (metode utama) + 30% ARR (pembanding). Belum berlaba: hanya ARR, pengali terendah s/d tengah.
+ const ev=laba?evE.map((x,i)=>0.7*x+0.3*evA[i]):[d.arr*P.arr[0],d.arr*P.arr[0],d.arr*P.arr[1]];
+ const ekuitas=v=>Math.round(Math.max(d.nilai_buku,v+d.kas-d.utang)/100000)*100000;  // lantai = nilai buku; dibulatkan Rp100rb
+ const nilai=ev.map(ekuitas), yakin=q.bulan_data>=12&&ada.length>=4?'cukup':q.bulan_data>=6?'sedang':'rendah';
+ const per=d.pelanggan_berbayar?Math.round(ev[1]/d.pelanggan_berbayar):0;
+ const bangun=d.pemasangan.material_rata?d.pelanggan_berbayar*d.pemasangan.material_rata+d.aset_tetap_buku:null;
+ const inp=(j,i,lebar)=>`<input inputmode="decimal" value="${j==='gaji'?Number(P.gaji).toLocaleString('id-ID'):String(P[j][i]).replace('.',',')}" onchange="ubahVal('${j}',${i},this.value)" style="width:${lebar||52}px;border:1px solid var(--line);border-radius:7px;padding:3px 5px;text-align:right">`;
+ let h=`<div class="kuPanel" style="margin-bottom:10px;border-color:#bfe6cb;background:#f3faf5"><h4>Nilai wajar usaha (estimasi)</h4>
+  <div style="font-size:var(--fs-2xl);font-weight:800;color:#067d40;line-height:1.2">${rp(nilai[1])}</div>
+  <div class="plSub" style="margin-top:2px">Kisaran <b>${rp(nilai[0])} – ${rp(nilai[2])}</b> · tingkat keyakinan <b>${yakin}</b> · per ${esc(tglPanjang(d.per))}, usaha berjalan ${d.umur_bulan} bulan</div>
+  <div class="plSub" style="margin-top:6px">Nilai bagi pemilik (ekuitas) = nilai usaha + kas − liabilitas, tidak di bawah nilai buku. Bahan negosiasi/perencanaan, <b>bukan penilaian resmi</b>.</div></div>`;
+ h+='<div class="kuKpi">'+kotakKu('EBITDA disesuaikan / tahun',rp(ebitdaAdj),(d.ttm?'12 bulan terakhir':'run-rate '+q.bulan_data+' bln × 12')+(P.gaji?' − gaji pengelola':''),ebitdaAdj<0?'#b42318':'')
+  +kotakKu('Pendapatan berulang / tahun (ARR)',rp(d.arr),'MRR bersih '+rp(d.mrr)+' × 12')
+  +kotakKu('Pelanggan berbayar',String(d.pelanggan_berbayar),'ARPU '+rp(d.arpu)+(d.pelanggan_gratis?' · '+d.pelanggan_gratis+' gratis tidak dihitung':''))
   +kotakKu('Nilai buku (ekuitas)',rp(d.nilai_buku),'aset − liabilitas',d.nilai_buku<0?'#b42318':'')+'</div>';
- const sel=x=>`<div style="text-align:right;font-weight:700">${typeof x==='number'?`<span class="${x<0?'turun':''}">${rp(x)}</span>`:x}</div>`;
+ h+=`<div class="kuPanel"><h4>Kualitas usaha → posisi pengali</h4><div class="plSub">Penilai memilih pengali rendah/tinggi dari kualitas pendapatan. Skor sekarang <b>${Math.round(t*100)}/100</b>: pengali yang dipakai ${(pilih(P.ebitda)).toFixed(1).replace('.',',')}× EBITDA dan ${(pilih(P.arr)).toFixed(2).replace('.',',')}× ARR.</div>`
+  +F.map(f=>`<div class="blRow" style="cursor:default"><div><div class="plName">${f.n}</div><div class="plSub">${f.k}${f.x?' · '+esc(f.x):''}</div></div><div class="blKanan"><div class="blAmt">${esc(f.v)}</div><div class="blAksi">${f.s==null?'<span class="chip off">Belum ada data</span>':['<span class="chip bad">Berisiko</span>','<span class="chip warn">Sedang</span>','<span class="chip ok">Baik</span>'][f.s]}</div></div></div>`).join('')+'</div>';
+ const sel=x=>`<div style="text-align:right;font-weight:700">${typeof x==='number'?`<span class="${x<0?'turun':''}">${rp(Math.round(x))}</span>`:x}</div>`;
  const metode=(nama,ket,v,pg)=>`<div style="border-top:1px solid #eef3ef;padding:10px 0"><div style="font-weight:800">${nama}</div><div class="plSub">${ket}</div>
-  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px;font-size:var(--fs-xs)">${['Rendah','Tengah','Tinggi'].map(t=>`<div class="muted" style="text-align:right">${t}</div>`).join('')}${pg?pg.map(x=>`<div style="text-align:right">${x}</div>`).join(''):''}${v.map(sel).join('')}</div></div>`;
- h+='<div class="kuPanel"><h4>Perhitungan per metode</h4><div class="plSub">Nilai bagi pemilik = nilai usaha + kas − liabilitas. Kotak pengali bisa diubah.</div>'
-  +metode('1. Nilai buku','kas + aset tetap bersih − liabilitas',[d.nilai_buku,d.nilai_buku,d.nilai_buku])
-  +metode('2. Kelipatan pendapatan berulang','ARR '+rp(d.arr)+' × pengali · lazim untuk ISP & bisnis langganan',arr,[inp('arr',0),inp('arr',1),inp('arr',2)])
-  +metode('3. Kelipatan EBITDA','EBITDA disetahunkan '+rp(d.ebitda_tahunan)+' (laba + penyusutan + bunga) × pengali',ebitdaOk?ebt:['<span class="muted">EBITDA minus</span>','—','—'],[inp('ebitda',0),inp('ebitda',1),inp('ebitda',2)])
-  +(ebitdaOk?'':'<div class="plSub">Metode 3 belum bisa dipakai karena usaha belum menghasilkan laba operasional. Wajar untuk usaha baru; metode ini terisi otomatis begitu EBITDA positif.</div>')
-  +`<div class="plSub" style="margin-top:6px">Kas ${rp(d.kas)} · liabilitas (utang usaha + utang kepada pemilik) ${rp(d.utang)}${d.neraca_seimbang?'':' · <b style="color:#b42318">neraca belum seimbang, rapikan catatan dulu</b>'}. Pengali tersimpan di perangkat ini.</div></div>`;
- h+='<div class="kuPanel" style="margin-top:12px"><h4>Kinerja yang dipakai <span class="plSub">('+d.bulan_dihitung.length+' bulan lengkap terakhir)</span></h4><div style="overflow-x:auto"><table class="kuTbl"><thead><tr><th>Bulan</th><th>Pendapatan</th><th>Laba</th><th>EBITDA</th></tr></thead><tbody>'
-  +d.bulan_dihitung.map(b=>`<tr><td>${esc(namaPeriode(b.periode))}</td><td>${rp(b.pendapatan)}</td><td class="${b.laba<0?'turun':''}">${rp(b.laba)}</td><td class="${b.ebitda<0?'turun':''}">${rp(b.ebitda)}</td></tr>`).join('')
-  +`</tbody><tfoot><tr><th>Rata-rata/bulan</th><th>${rp(d.rata_bulanan.pendapatan)}</th><th>${rp(d.rata_bulanan.laba)}</th><th>${rp(d.rata_bulanan.ebitda)}</th></tr></tfoot></table></div></div>`;
- h+=`<div class="plSub" style="margin-top:10px"><b>Cara membaca.</b> Pengali bawaan (pendapatan berulang 1–2,5×, EBITDA 3–5×) adalah kisaran umum untuk usaha jasa kecil, bukan patokan pasti. Nilai cenderung <b>naik</b> bila pelanggan bertambah stabil, tingkat penagihan tinggi, pelanggan jarang berhenti, jaringan & perangkat terdokumentasi, dan catatan keuangan rapi beberapa bulan berturut-turut. Nilai cenderung <b>turun</b> bila usaha bergantung pada satu orang, banyak tunggakan, atau perangkat milik pihak lain. Untuk jual-beli atau investor, minta penilai independen.</div>`;
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px;font-size:var(--fs-xs)">${['Rendah','Wajar','Tinggi'].map(x=>`<div class="muted" style="text-align:right">${x}</div>`).join('')}${pg?pg.map(x=>`<div style="text-align:right">${x}</div>`).join(''):''}${v.map(sel).join('')}</div></div>`;
+ h+='<div class="kuPanel" style="margin-top:12px"><h4>Perhitungan per metode (nilai usaha, sebelum kas & liabilitas)</h4>'
+  +`<div class="blRow" style="cursor:default"><div><div class="plName">Gaji wajar pengelola / bulan</div><div class="plSub">Isi bila owner mengelola sendiri tanpa digaji. Pembeli harus menggaji orang untuk pekerjaan itu, jadi penilai mengurangkannya dari EBITDA.</div></div><div class="blKanan">Rp ${inp('gaji',0,110)}</div></div>`
+  +metode('1. Kelipatan EBITDA disesuaikan (metode utama, bobot 70%)','EBITDA = laba + penyusutan + bunga − bagian admin wilayah − gaji pengelola. Kisaran umum ISP/WISP lokal kecil 3–6×.',laba?evE:['<span class="muted">EBITDA belum positif</span>','—','—'],[inp('ebitda',0)+' ×',inp('ebitda',1)+' ×',inp('ebitda',2)+' ×'])
+  +metode('2. Kelipatan pendapatan berulang (pembanding, bobot 30%)','ARR bersih '+rp(d.arr)+' × pengali. Untuk usaha langganan kecil umumnya 0,8–2×.',evA,[inp('arr',0)+' ×',inp('arr',1)+' ×',inp('arr',2)+' ×'])
+  +(laba?'':'<div class="plSub" style="color:#b45309">Usaha belum menghasilkan EBITDA positif (setelah gaji pengelola), jadi nilai hanya dari pendapatan berulang dengan pengali terendah–tengah. Wajar untuk usaha baru.</div>')
+  +metode('3. Lantai nilai aset (nilai buku)','kas + aset tetap bersih − liabilitas. Nilai usaha tidak dihitung di bawah angka ini.',[d.nilai_buku,d.nilai_buku,d.nilai_buku])
+  +`<div class="plSub" style="margin-top:6px"><b>Uji kewajaran:</b> nilai usaha wajar ${rp(Math.round(ev[1]))} ≈ <b>${rp(per)} per pelanggan</b>${bangun?` · biaya membangun ulang basis pelanggan ± ${rp(bangun)} (${d.pelanggan_berbayar} pelanggan × material rata-rata ${rp(d.pemasangan.material_rata)} per pemasangan + aset tetap buku; belum termasuk upah & jaringan inti)`:' · catat material di menu Pemasangan untuk membandingkan dengan biaya membangun ulang'}.</div>`
+  +`<div class="plSub" style="margin-top:6px">Kas ${rp(d.kas)} · liabilitas ${rp(d.utang)}${d.neraca_seimbang?'':' · <b style="color:#b42318">neraca belum seimbang, rapikan catatan dulu</b>'} · pengali & gaji tersimpan di perangkat ini · <a href="#" onclick="resetVal();return false">kembalikan bawaan</a></div></div>`;
+ const adaAdm=d.bulan_dihitung.some(b=>b.bagian_admin_wilayah);
+ h+='<div class="kuPanel" style="margin-top:12px"><h4>Kinerja yang dipakai <span class="plSub">('+d.bulan_dihitung.length+' bulan lengkap terakhir'+(d.ttm?', TTM':'')+')</span></h4><div style="overflow-x:auto"><table class="kuTbl"><thead><tr><th>Bulan</th><th>Pendapatan</th><th>Laba</th>'+(adaAdm?'<th>Bagian admin wilayah</th>':'')+'<th>EBITDA</th></tr></thead><tbody>'
+  +d.bulan_dihitung.map(b=>`<tr><td>${esc(namaPeriode(b.periode))}</td><td>${rp(b.pendapatan)}</td><td class="${b.laba<0?'turun':''}">${rp(b.laba)}</td>${adaAdm?`<td>−${rp(b.bagian_admin_wilayah)}</td>`:''}<td class="${b.ebitda<0?'turun':''}">${rp(b.ebitda)}</td></tr>`).join('')
+  +`</tbody><tfoot><tr><th>Rata-rata/bulan</th><th>${rp(d.rata_bulanan.pendapatan)}</th><th>${rp(d.rata_bulanan.laba)}</th>${adaAdm?`<th>−${rp(d.rata_bulanan.bagian_admin_wilayah)}</th>`:''}<th>${rp(d.rata_bulanan.ebitda)}</th></tr></tfoot></table></div>`
+  +`<div class="plSub" style="margin-top:6px">EBITDA 3 bulan terakhir disetahunkan: ${rp(d.ebitda_runrate)}${d.ttm?' (pembanding tren; nilai memakai 12 bulan penuh)':''}.</div></div>`;
+ h+=`<div class="plSub" style="margin-top:10px"><b>Cara membaca.</b> Penilai usaha ISP kecil menilai dari <b>laba operasional yang berkelanjutan</b> (EBITDA, setelah gaji wajar pengelola) dikali pengali, dicek silang dengan kelipatan pendapatan berulang dan harga per pelanggan, dengan lantai nilai aset. Pengali naik bila churn rendah, penagihan tinggi, pelanggan tumbuh, margin sehat, dan catatan rapi minimal 12 bulan. Pengali turun bila usaha bergantung pada satu orang, perangkat/jalur milik pihak lain (mis. sewa), atau data masih pendek. Kisaran pengali bawaan adalah kisaran umum untuk usaha sejenis yang kecil, bukan patokan pasti; untuk jual-beli atau investor, gunakan penilai independen.</div>`;
  el.innerHTML=h;
 }
 function setKuJenis(j){ ku.jenis=j; muatTransaksi(); }
