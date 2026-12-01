@@ -3451,15 +3451,30 @@ async function muatSehatKu(){
   ${h.saran.length?`<div style="margin-top:8px;font-size:var(--fs-sm)"><b>Saran:</b><br>${h.saran.map(x=>'• '+esc(x)).join('<br>')}</div>`:''}
  </div>`;
 }
+// Pinjaman Pusat ke wilayah: pengajuan dari admin wilayah, owner menyetujui saat uang diberikan (tanggal cair).
+const PJ_CHIP={menunggu:'<span class="chip warn">Menunggu</span>',disetujui:'<span class="chip ok">Cair</span>',ditolak:'<span class="chip bad">Ditolak</span>',batal:'<span class="chip off">Dibatalkan</span>'};
+function htmlPinjamanKu(w,owner){
+ const pj=w.pinjaman||[]; if(!pj.length) return ''; const hari=new Date().toLocaleDateString('sv-SE');
+ return '<div style="margin-top:8px"><b style="font-size:var(--fs-sm)">Pinjaman ke Pusat</b>'+pj.map(p=>`<div class="blRow" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><div><div class="plName">#PJ${p.id} · ${rp(p.jumlah)}</div><div class="plSub">Diajukan ${esc(tglPendek(p.diminta_pada.slice(0,10)))} oleh ${esc(p.diminta_oleh)} · ${esc(p.alasan||'')}${p.tanggal_cair?' · cair '+esc(tglPendek(p.tanggal_cair)):''}${p.catatan?' · '+esc(p.catatan):''}</div></div><div>${PJ_CHIP[p.status]||''}</div></div>`
+  +(owner&&p.status==='menunggu'?`<div class="kuBayarForm" style="grid-template-columns:minmax(0,1fr) auto auto"><div><small>Tanggal uang diberikan</small><input type="date" id="pjTgl${p.id}" value="${hari}" max="${hari}"></div><div><button class="btnS go" onclick="prosesPinjaman(${p.id},true,${p.jumlah})">Setujui &amp; cairkan</button></div><div><button class="btnS" style="color:#b42318" onclick="prosesPinjaman(${p.id},false)">Tolak</button></div></div><div class="plSub">Dikembalikan otomatis dari laba wilayah mulai bulan berikutnya, sebelum laba dibagi.</div>`:'')+'</div>').join('')+'</div>';
+}
+async function prosesPinjaman(id,setujui,jumlah){
+ const body={setujui};
+ if(setujui){ body.tanggal_cair=$('pjTgl'+id).value; if(!confirm('Setujui pinjaman #PJ'+id+' '+rp(jumlah)+' dan berikan uangnya ke wilayah pada '+tglPendek(body.tanggal_cair)+'?')) return; }
+ else { const a=prompt('Tolak pinjaman #PJ'+id+'? Tuliskan alasannya (dilihat admin wilayah):'); if(a==null) return; body.catatan=a; }
+ try{ await jsonAtauError(await fetch('/api/kas-wilayah/pinjaman/'+id+'/proses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})); kuPesan('Pinjaman #PJ'+id+(setujui?' disetujui.':' ditolak.'),true); muatKasWilayah(); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
 async function muatKasWilayah(){
  $('kasWil').innerHTML='<div class="muted">Memuat…</div>';
  try{ const d=await jsonAtauError(await fetch('/api/kas-wilayah',{cache:'no-store'})); ku.kas=d; const owner=d.peran==='owner';
-  const n=d.wilayah.filter(w=>w.wajib_setor>0||w.menunggu.n).length; $('kuNKas').textContent=n?'('+n+')':'';
+  const n=d.wilayah.filter(w=>w.wajib_setor>0||w.menunggu.n||(w.pinjaman||[]).some(p=>p.status==='menunggu')).length; $('kuNKas').textContent=n?'('+n+')':'';
   $('kasWil').innerHTML=d.wilayah.map(w=>`<div class="blRow" style="display:block"><div class="plName">${esc(w.nama)}</div>
    <div class="blSum" style="margin-top:6px"><div class="blBox"><small>Masuk bulan ini</small><b>${rp(w.masuk_bulan_ini)}</b></div><div class="blBox"><small>Uang di tangan</small><b>${w.admin_wilayah?rp(w.di_tangan):'di Pusat'}</b><small>${w.admin_wilayah?'admin '+esc(w.admin_wilayah):'tanpa admin wilayah'}</small></div>
    <div class="blBox"><small>Wajib setor</small><b style="color:${w.wajib_setor?'#b45309':'#0b7a3b'}">${rp(w.wajib_setor)}</b><small>${w.tutup_terakhir?'s/d buku '+esc(namaPeriode(w.tutup_terakhir)):'belum ada buku ditutup'}</small></div>
    <div class="blBox"><small>Menunggu diperiksa</small><b>${rp(w.menunggu.jumlah)}</b><small>${w.menunggu.n} setoran</small></div></div>
-   ${w.bagi_hasil?`<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Bagi hasil ${w.bagi_hasil.persen_admin}/${w.bagi_hasil.persen_pusat}${w.bagian_admin_ditahan?' · admin menahan '+rp(w.bagian_admin_ditahan):''}</summary>${htmlBagiHasil(w.bagi_hasil,rp,namaPeriode)}</details>`:''}</div>`).join('');
+   ${w.bagi_hasil?`<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Bagi hasil ${w.bagi_hasil.persen_admin}/${w.bagi_hasil.persen_pusat}${w.bagian_admin_ditahan?' · admin menahan '+rp(w.bagian_admin_ditahan):''}${w.bagi_hasil.hutang_pinjaman?' · sisa pinjaman '+rp(w.bagi_hasil.hutang_pinjaman):''}</summary>${htmlBagiHasil(w.bagi_hasil,rp,namaPeriode)}</details>`:''}
+   ${htmlPinjamanKu(w,owner)}</div>`).join('');
   $('kasForm').innerHTML=!d.wilayah.some(w=>w.admin_wilayah)?'<div class="plSub">Belum ada wilayah dengan admin wilayah (pemegang kas). Tunjuk di Pelanggan → Lokasi; wilayah tanpa admin dianggap dipegang Pusat.</div>':`<label>Catat setoran ke Pusat</label><div class="kuBayarForm" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div><small>Wilayah</small><select id="ksLok" onchange="isiJumlahSetor()">${d.wilayah.filter(w=>w.admin_wilayah).map(w=>`<option value="${w.lokasi}">${esc(w.nama)} (admin ${esc(w.admin_wilayah)})</option>`).join('')}</select></div>
    <div><small>Jumlah (Rp)</small><input id="ksJml" inputmode="numeric"></div>
