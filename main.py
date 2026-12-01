@@ -5517,10 +5517,11 @@ def keuangan_valuasi(request: Request):
             p = _geser_periode(p, -1)
         if not bulan:
             bulan = [periode_ini]
-        # Bagian admin wilayah per bulan (bagi hasil): bukan milik pemilik usaha, jadi mengurangi EBITDA.
+        # Bagian admin wilayah per bulan (bagi hasil): 40% dari laba bersih WILAYAH ITU SAJA (bukan seluruh usaha), hanya
+        # untuk wilayah yang punya admin wilayah (pemegang kas). Bukan milik pemilik usaha, jadi mengurangi EBITDA.
         admin_wil: dict = {}
         try:
-            for (kode,) in conn.execute("SELECT kode FROM lokasi WHERE kode != 1").fetchall():
+            for (kode,) in conn.execute("SELECT kode FROM lokasi WHERE kode != 1 AND pj_kas IS NOT NULL AND pj_kas != ''").fetchall():
                 for b in _bagi_hasil_wilayah(conn, kode)["bulan"]:
                     admin_wil[b["periode"]] = admin_wil.get(b["periode"], 0) + b["bagian_admin"]
         except sqlite3.OperationalError:

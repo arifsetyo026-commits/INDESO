@@ -4742,6 +4742,12 @@ def test_bagi_hasil_wilayah(siap):
     laba = tagihan + 50000 - 20000 - 40000
     assert b["laba_bersih"] == laba and b["bagian_admin"] == round(laba * 0.4) and b["bagian_pusat"] == laba - round(laba * 0.4)
     assert w[2]["wajib_setor"] == 0 and w[1]["bagi_hasil"] is None                    # buku belum ditutup; W1 = Pusat
+    # Valuasi: yang dikurangkan hanya 40% dari laba W2 (wilayah ber-admin), bukan dari seluruh usaha, dan lokasi lain
+    # tanpa admin wilayah (pemegang kas) tidak dipotong.
+    assert k.post("/api/lokasi", json={"nama": "Lokasi 3"}).json()["kode"] == 3
+    assert trx(jenis="masuk", kategori_id=masuk, lokasi=3, jumlah=70000).status_code == 200
+    v = {x["periode"]: x for x in o.get("/api/keuangan/valuasi").json()["bulan_dihitung"]}
+    assert v[per]["bagian_admin_wilayah"] == b["bagian_admin"]
     assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
     w = {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}
     kas_op = tagihan + 50000 - 20000
