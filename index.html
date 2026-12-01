@@ -1074,6 +1074,9 @@ function gambarStatUp(d){
   +(st.saran&&warna?`<div class="kuPanel" style="margin-top:8px;background:${warna[0]};border-color:${warna[1]}"><b style="font-size:var(--fs-xs);color:${warna[2]}">${st.tingkat==='upgrade'?'⬆ ':st.tingkat==='siapkan'?'⚠ ':'✓ '}${esc(st.saran)}</b><div class="plSub">Jam sibuk P95 = ${st.persen_p95_sibuk}% dari kapasitas ${kap} Mbps. Patokan: di bawah 60% longgar, 60–80% siapkan, di atas 80% upgrade.</div></div>`
    :`<div class="plSub" style="margin-top:8px;color:#b45309">Isi <b>kapasitas internet pusat</b> (jumlah semua ISP) di Pengaturan → Sistem supaya INDESO bisa memberi saran upgrade.</div>`)
   +`<div class="plSub" style="margin-top:4px">${st.jumlah} pengukuran · ${st.hari_data} hari data.</div>`;
+ // Data sedikit (mis. pemantauan otomatis mati = hanya diukur saat halaman dibuka): angka belum mewakili.
+ const jamAda=st.per_jam.filter(v=>v!=null).length;
+ if(st.jumlah<100||jamAda<12) el.innerHTML=`<div class="kuPanel" style="margin-top:8px;background:#fffaf0;border-color:#f3d48a"><b style="font-size:var(--fs-xs);color:#8a5a00">⚠ Data masih sedikit: ${st.jumlah} pengukuran, hanya di ${jamAda} jam dari 24 jam.</b><div class="plSub">Angka di bawah belum mewakili pemakaian sebenarnya (rata-rata bisa sama dengan jam sibuk, P95 bisa sama dengan puncak). ${d.pantau_otomatis?'Tunggu beberapa hari sampai data terkumpul.':'Pemantauan otomatis sedang <b>mati</b> sehingga hanya diukur saat halaman ini dibuka. Nyalakan di Pengaturan → "Pantau internet pusat otomatis" = ya.'}</div></div>`+el.innerHTML;
 }
 function _grafikUp(svgId,tipId,data,seri,acuan,merah,ekstra){
  const svg=$(svgId),W=720,H=200,pad={l:40,r:10,t:12,b:24},w=W-pad.l-pad.r,h=H-pad.t-pad.b;
