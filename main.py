@@ -303,6 +303,10 @@ CONFIG = {
     "UPSTREAM_LOSS_PERSEN": 20,              # packet loss ke semua tujuan internet >= ini = bermasalah
     "UPSTREAM_LATENSI_MS": 200,              # rata-rata latensi internet >= ini = lambat
     "UPSTREAM_PENUH_PERSEN": 90,             # pemakaian WAN >= ini dari kapasitas = penuh
+    # --- Laporan bandwidth WAN (bahan negosiasi tagihan bandwidth ISP induk) — indeso/bandwidth.py ---
+    "BW_PANTAU": "ya",                       # catat counter WAN tiap 5 menit
+    "BW_JAM_PADAT": "19-23",                 # jam padat (jam akhir tidak termasuk)
+    "BW_WAN": "",                            # interface WAN ke ISP induk; kosong = UPSTREAM_WAN / default route
     "PUTUS_SENYAP_MALAM": "21-06",    # jam (mulai-selesai) listrik ONU mati tidak dikabarkan per pelanggan; kosong = mati
     "TIKET_PENGINGAT_JAM": 24,        # tiket belum selesai sekian jam -> pengingat ke grup Telegram (0 = mati)            # sekian pelanggan putus bersamaan = satu pesan gangguan massal
     "ALERT_OFFLINE_LANGSUNG": False,  # False = matikan peringatan 'ONU OFFLINE' langsung yang lama
@@ -2991,6 +2995,7 @@ async def on_startup():
         asyncio.create_task(history_logger_loop()),
         asyncio.create_task(daily_report_loop()),
         asyncio.create_task(upstream_loop()),
+        asyncio.create_task(bw_loop()),
     ])
     logger.info("Semua background task dimulai: monitor, telegram listener, history logger, daily report.")
 
@@ -3334,6 +3339,16 @@ _PENGATURAN = {
                         "pilihan": ["tidak", "ya"],
                         "bantuan": "tidak = diukur hanya saat halaman Internet Pusat dibuka (beban MikroTik paling "
                                    "ringan, tanpa peringatan Telegram internet penuh/putus). ya = diukur tiap 2 menit."},
+    "BW_PANTAU": {"label": "Catat pemakaian bandwidth WAN tiap 5 menit (laporan negosiasi bandwidth)", "tipe": "pilihan",
+                  "pilihan": ["ya", "tidak"], "owner": True,
+                  "bantuan": "Membaca counter byte interface WAN MikroTik pusat tiap 5 menit (sangat ringan). Hasilnya di "
+                             "Internet Pusat → Laporan bandwidth."},
+    "BW_JAM_PADAT": {"label": "Jam padat untuk laporan bandwidth (mis. 19-23)", "tipe": "teks", "owner": True,
+                     "pola": r"^\s*([01]?\d|2[0-3])\s*-\s*([01]?\d|2[0-3])\s*$", "contoh": "19-23",
+                     "bantuan": "Jam mulai sampai jam selesai (jam selesai tidak termasuk). 19-23 = pukul 19:00–23:00."},
+    "BW_WAN": {"label": "Interface WAN ke ISP induk untuk laporan bandwidth (kosong = otomatis)", "tipe": "teks",
+               "owner": True, "pola": r"^[A-Za-z0-9_.<>\-, ]{0,120}$", "contoh": "ether1",
+               "bantuan": "Kosong = memakai interface WAN Internet Pusat / default route. Dua WAN: pisahkan dengan koma."},
     "KOMISI_MULAI": {"label": "Komisi mitra dihitung mulai bulan (YYYY-MM, kosong = sejak data pertama)", "tipe": "teks",
                      "pola": r"^\s*(\d{4}-(0[1-9]|1[0-2]))?\s*$", "owner": True, "contoh": "2026-10",
                      "bantuan": "Bulan sebelumnya tidak ditampilkan dan tidak dihitung sebagai komisi belum dibayar."},
@@ -14057,6 +14072,12 @@ app.include_router(_router_wilayah)
 from indeso.pemasangan import router as _router_pemasangan  # noqa: E402
 from indeso.pemasangan import _skema_pemasangan  # noqa: E402,F401
 app.include_router(_router_pemasangan)
+
+
+# Laporan bandwidth WAN (bahan negosiasi tagihan bandwidth) — indeso/bandwidth.py.
+from indeso.bandwidth import router as _router_bandwidth  # noqa: E402
+from indeso.bandwidth import bw_loop, ukur_bw  # noqa: E402,F401
+app.include_router(_router_bandwidth)
 
 
 if __name__ == "__main__":

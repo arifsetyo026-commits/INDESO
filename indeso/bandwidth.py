@@ -1,0 +1,226 @@
+"""Laporan pemakaian bandwidth WAN (dari ISP induk) untuk bahan negosiasi tagihan bandwidth.
+
+Cara mengukur (standar penagihan bandwidth "95th percentile"):
+- Tiap 5 menit counter byte interface WAN MikroTik pusat (rx-byte/tx-byte) dibaca. Selisihnya dibagi lama jeda =
+  RATA-RATA Mbps selama 5 menit itu. Lebih jujur daripada sampel sesaat: spike beberapa detik tidak menggelembungkan
+  angka, tapi tetap ikut terhitung di rata-ratanya.
+- Arah dari sisi ISP: rx di WAN = unduh (download) pelanggan dari ISP induk.
+- Laporan per bulan: rata-rata & P95 di JAM PADAT (pengaturan BW_JAM_PADAT, mis. 19-23), P95 seharian, puncak
+  5 menit (beserta waktunya), total kuota (GB), dan cakupan data. P95 = 95% waktu pemakaian di bawah angka ini;
+  5% sisanya (spike) dibuang — dasar yang wajar untuk membayar "sesuai pemakaian", bukan sesuai spike sesaat.
+Data disimpan 400 hari di isp_history.db (tabel bw_wan).
+"""
+import asyncio
+import calendar
+import re
+import time
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Request, Response
+
+from indeso import inti
+
+router = APIRouter()
+
+_JEDA_DETIK = 300
+_SIMPAN_HARI = 400
+_terakhir: dict = {}            # iface -> (monotonic, rx_byte, tx_byte)
+
+
+@inti._skema_sekali
+def _skema_bw(conn) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS bw_wan (ts TEXT PRIMARY KEY, detik INTEGER NOT NULL,
+        unduh_mbps REAL NOT NULL, unggah_mbps REAL NOT NULL, iface TEXT)""")
+
+
+def _jam_padat() -> list[int]:
+    """'19-23' -> [19, 20, 21, 22] (jam akhir tidak termasuk); boleh lewat tengah malam, mis. '22-2'."""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s*", str(inti.CONFIG.get("BW_JAM_PADAT") or "19-23"))
+    a, b = (int(m.group(1)) % 24, int(m.group(2)) % 24) if m else (19, 23)
+    jam, j = [], a
+    while j != b and len(jam) < 24:
+        jam.append(j)
+        j = (j + 1) % 24
+    return jam or [19, 20, 21, 22]
+
+
+def _iface_wan(api) -> list[str]:
+    pilihan = str(inti.CONFIG.get("BW_WAN") or inti.CONFIG.get("UPSTREAM_WAN") or "").strip()
+    if pilihan:
+        return [x for x in re.split(r"\s*,\s*", pilihan) if x]
+    wan, _gw = inti._deteksi_wan(api)
+    return [wan] if wan else []
+
+
+def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -> Optional[dict]:
+    """Baca counter WAN sekali. Menyimpan satu baris rata-rata sejak pembacaan sebelumnya (pembacaan pertama hanya
+    menjadi patokan). Counter yang mundur (MikroTik restart) dilewati."""
+    sekarang, mono = sekarang or datetime.now(), time.monotonic() if mono is None else mono
+    pool = inti._mikrotik_pool()
+    try:
+        api = pool.get_api()
+        ifaces = _iface_wan(api)
+        res = api.get_resource("/interface")
+        baca = {}
+        for nama in ifaces:
+            rows = res.get(name=nama)
+            if rows:
+                baca[nama] = (int(rows[0].get("rx-byte") or 0), int(rows[0].get("tx-byte") or 0))
+    finally:
+        try:
+            pool.disconnect()
+        except Exception:
+            pass
+    if not baca:
+        return None
+    rx = tx = 0.0
+    detik_pakai = None
+    for nama, (r, t) in baca.items():
+        lama = _terakhir.get(nama)
+        _terakhir[nama] = (mono, r, t)
+        if not lama:
+            continue
+        detik = mono - lama[0]
+        if detik < 60 or detik > 3 * _JEDA_DETIK or r < lama[1] or t < lama[2]:
+            continue                                  # terlalu dekat/terputus lama/counter reset
+        rx += (r - lama[1]) * 8 / detik / 1e6
+        tx += (t - lama[2]) * 8 / detik / 1e6
+        detik_pakai = detik
+    if detik_pakai is None:
+        return None
+    baris = {"ts": sekarang.isoformat(timespec="seconds"), "detik": int(round(detik_pakai)),
+             "unduh_mbps": round(rx, 2), "unggah_mbps": round(tx, 2), "iface": ",".join(baca)}
+    with inti.db("riwayat", polos=True) as conn:
+        _skema_bw(conn)
+        conn.execute("INSERT OR REPLACE INTO bw_wan (ts, detik, unduh_mbps, unggah_mbps, iface) VALUES (?,?,?,?,?)",
+                     tuple(baris.values()))
+        conn.execute("DELETE FROM bw_wan WHERE ts < ?",
+                     ((sekarang - timedelta(days=_SIMPAN_HARI)).isoformat(timespec="seconds"),))
+        conn.commit()
+    return baris
+
+
+async def bw_loop():
+    await asyncio.sleep(45)
+    while True:
+        try:
+            if inti.CONFIG.get("BW_PANTAU", "ya") == "ya":
+                await asyncio.to_thread(ukur_bw)
+        except Exception as e:
+            inti.logger.warning(f"Laporan bandwidth: gagal baca counter WAN ({e})")
+        await asyncio.sleep(_JEDA_DETIK)
+
+
+def _p95(xs: list) -> Optional[float]:
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(len(xs) * 0.95))], 1)
+
+
+def _rata(xs: list) -> Optional[float]:
+    return round(sum(xs) / len(xs), 1) if xs else None
+
+
+def _laporan(rows: list, periode: str, jam: list[int], sekarang: Optional[datetime] = None) -> dict:
+    """rows: (ts, detik, unduh, unggah). Ringkasan bulan + per hari + profil per jam."""
+    sekarang = sekarang or datetime.now()
+    tahun, bulan = map(int, periode.split("-"))
+    n_hari = calendar.monthrange(tahun, bulan)[1]
+    awal = datetime(tahun, bulan, 1)
+    akhir = min(sekarang, awal + timedelta(days=n_hari))
+    harap = max(1, int((akhir - awal).total_seconds() // _JEDA_DETIK)) if akhir > awal else 1
+    padat = [r for r in rows if int(r[0][11:13]) in jam]
+    un, un_padat, up_padat = [r[2] for r in rows], [r[2] for r in padat], [r[3] for r in padat]
+    puncak = max(rows, key=lambda r: r[2]) if rows else None
+    gb = lambda rs, i: round(sum(r[i] * r[1] for r in rs) / 8 / 1000, 1)       # Mbps x detik -> GB
+    ringkas = {
+        "sampel": len(rows), "cakupan_persen": min(100, round(len(rows) * 100 / harap)),
+        "rata_padat": _rata(un_padat), "p95_padat": _p95(un_padat), "rata_24jam": _rata(un), "p95_24jam": _p95(un),
+        "puncak": round(puncak[2], 1) if puncak else None, "puncak_waktu": puncak[0] if puncak else None,
+        "unggah_rata_padat": _rata(up_padat), "unggah_p95_padat": _p95(up_padat),
+        "kuota_unduh_gb": gb(rows, 2), "kuota_unggah_gb": gb(rows, 3),
+    }
+    if un_padat and ringkas["p95_padat"]:
+        ringkas["persen_waktu_di_atas_p95"] = round(sum(1 for x in un_padat if x > ringkas["p95_padat"]) * 100 / len(un_padat), 1)
+    harian: dict = {}
+    for r in rows:
+        harian.setdefault(r[0][:10], []).append(r)
+    hari = []
+    for tgl in sorted(harian):
+        rs = harian[tgl]
+        pd = [r[2] for r in rs if int(r[0][11:13]) in jam]
+        pk = max(rs, key=lambda r: r[2])
+        hari.append({"tanggal": tgl, "sampel": len(rs), "rata_padat": _rata(pd), "p95_padat": _p95(pd),
+                     "puncak": round(pk[2], 1), "puncak_jam": pk[0][11:16], "rata_24jam": _rata([r[2] for r in rs]),
+                     "kuota_gb": gb(rs, 2)})
+    per_jam: dict = {}
+    for r in rows:
+        per_jam.setdefault(int(r[0][11:13]), []).append(r[2])
+    return {"periode": periode, "jam_padat": jam, "ringkas": ringkas, "harian": hari,
+            "per_jam": [_rata(per_jam.get(j, [])) for j in range(24)]}
+
+
+def _ambil(periode: str) -> list:
+    tahun, bulan = map(int, periode.split("-"))
+    awal = f"{periode}-01T00:00:00"
+    akhir = (datetime(tahun, bulan, 1) + timedelta(days=calendar.monthrange(tahun, bulan)[1])).isoformat(timespec="seconds")
+    with inti.db("riwayat", polos=True) as conn:
+        _skema_bw(conn)
+        return [tuple(r) for r in conn.execute("SELECT ts, detik, unduh_mbps, unggah_mbps FROM bw_wan WHERE ts >= ? AND ts < ? "
+                                               "ORDER BY ts", (awal, akhir))]
+
+
+def _cek_periode(periode: Optional[str]) -> str:
+    periode = periode or datetime.now().strftime("%Y-%m")
+    if not inti._periode_valid(periode):
+        raise HTTPException(status_code=400, detail="Format periode harus YYYY-MM.")
+    return periode
+
+
+@router.get("/api/bandwidth")
+def bw_laporan(request: Request, periode: Optional[str] = None):
+    inti._wajib_owner(request, "Laporan bandwidth hanya untuk owner.")
+    periode = _cek_periode(periode)
+    lap = _laporan(_ambil(periode), periode, _jam_padat())
+    lap["pantau"] = inti.CONFIG.get("BW_PANTAU", "ya") == "ya"
+    lap["wan"] = str(inti.CONFIG.get("BW_WAN") or inti.CONFIG.get("UPSTREAM_WAN") or "") or "otomatis (default route)"
+    lap["kapasitas_mbps"] = inti.CONFIG.get("UPSTREAM_KAPASITAS_MBPS") or None
+    return lap
+
+
+@router.get("/api/bandwidth/ekspor")
+def bw_ekspor(request: Request, periode: Optional[str] = None):
+    inti._wajib_owner(request, "Laporan bandwidth hanya untuk owner.")
+    periode = _cek_periode(periode)
+    jam = _jam_padat()
+    lap = _laporan(_ambil(periode), periode, jam)
+    r = lap["ringkas"]
+    teks_jam = f"{jam[0]:02d}:00–{(jam[-1] + 1) % 24:02d}:00"
+    f = lambda x: "" if x is None else x
+    baris = [[f"Laporan pemakaian bandwidth WAN · {inti._nama_periode(periode)}"],
+             [f"Diukur tiap 5 menit dari counter interface WAN MikroTik (rata-rata per 5 menit). Jam padat {teks_jam}."],
+             [],
+             ["Ringkasan", "Mbps / GB"],
+             ["Rata-rata unduh jam padat (Mbps)", f(r["rata_padat"])],
+             ["P95 unduh jam padat (Mbps)", f(r["p95_padat"])],
+             ["Rata-rata unduh 24 jam (Mbps)", f(r["rata_24jam"])],
+             ["P95 unduh 24 jam (Mbps)", f(r["p95_24jam"])],
+             ["Puncak 5 menit (Mbps)", f(r["puncak"])],
+             ["Waktu puncak", f(r["puncak_waktu"])],
+             ["Rata-rata unggah jam padat (Mbps)", f(r["unggah_rata_padat"])],
+             ["Kuota unduh (GB)", r["kuota_unduh_gb"]],
+             ["Kuota unggah (GB)", r["kuota_unggah_gb"]],
+             ["Cakupan data (%)", r["cakupan_persen"]],
+             [],
+             ["Tanggal", "Rata jam padat", "P95 jam padat", "Puncak", "Jam puncak", "Rata 24 jam", "Kuota unduh (GB)",
+              "Jumlah sampel"]]
+    awal_tabel = len(baris) - 1
+    for h in lap["harian"]:
+        baris.append([h["tanggal"], f(h["rata_padat"]), f(h["p95_padat"]), h["puncak"], h["puncak_jam"], f(h["rata_24jam"]),
+                      h["kuota_gb"], h["sampel"]])
+    inti.catat_aktivitas(inti._oleh(request), "ekspor", f"Excel laporan bandwidth {periode}")
+    isi = inti._xlsx(baris, [34, 15, 15, 10, 11, 12, 16, 14], {0, 3, awal_tabel})
+    return Response(isi, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="bandwidth-{periode}.xlsx"'})
