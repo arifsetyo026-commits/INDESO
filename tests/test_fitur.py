@@ -4918,3 +4918,80 @@ def test_paket_dibetulkan_tagihan_ikut(siap):
     assert r["tagihan_disesuaikan"] == [] and r["tagihan_dilewati"][0]["periode"] == ini and tg(u, ini)["jumlah"] == 99000
     # ubah kontak saja: tagihan tidak disentuh
     assert k.put(f"/api/data-pelanggan/{u}", json={**dasar, "paket_id": asal, "diskon": 0, "alamat": "Rt 2"}).json()["tagihan_dilewati"] == []
+
+
+def test_laporan_bandwidth_wan(siap):
+    """Laporan bandwidth negosiasi: counter WAN tiap 5 menit -> rata-rata Mbps per 5 menit; laporan bulan: rata & P95
+    jam padat, puncak + waktunya, kuota, per hari; ekspor Excel; owner saja. Counter mundur (restart) dilewati."""
+    main, o, k, m = siap
+    import indeso.bandwidth as bw
+    main.CONFIG.update(BW_WAN="ether1", BW_JAM_PADAT="19-23")
+    counter = {"rx": 0, "tx": 0}
+
+    class Pool:
+        def get_api(self):
+            class Res:
+                def get(self, name=None):
+                    return [{"name": "ether1", "rx-byte": str(counter["rx"]), "tx-byte": str(counter["tx"])}] if name == "ether1" else []
+
+            class Api:
+                def get_resource(self, path):
+                    return Res()
+            return Api()
+
+        def disconnect(self):
+            pass
+    main._mikrotik_pool = lambda lokasi=1: Pool()
+    bw._terakhir.clear()
+    per = datetime.now().strftime("%Y-%m")
+    hari = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    mono = 1000.0
+    assert bw.ukur_bw(hari, mono) is None                         # pembacaan pertama = patokan
+    # 10 Mbps di luar jam padat, 40 Mbps di jam padat (19-23), satu spike 300 Mbps
+    for i in range(1, 24 * 12):
+        t = hari + timedelta(minutes=5 * i)
+        mulai = t - timedelta(minutes=5)                          # baris dicatat pada AWAL jeda 5 menit
+        mbps = 40 if 19 <= mulai.hour < 23 else 10
+        if mulai.hour == 20 and mulai.minute == 0:
+            mbps = 300
+        counter["rx"] += int(mbps * 1e6 / 8 * 300)
+        counter["tx"] += int(2 * 1e6 / 8 * 300)
+        mono += 300
+        b = bw.ukur_bw(t, mono)
+        assert b and abs(b["unduh_mbps"] - mbps) < 0.01 and b["ts"] == mulai.isoformat(timespec="seconds")
+    # counter mundur (MikroTik restart): dilewati, bukan angka negatif
+    counter["rx"] = 5
+    assert bw.ukur_bw(hari + timedelta(days=1, minutes=1), mono + 300) is None
+    assert k.get(f"/api/bandwidth?periode={per}").status_code == 403
+    d = o.get(f"/api/bandwidth?periode={per}").json()
+    r = d["ringkas"]
+    assert d["jam_padat"] == [19, 20, 21, 22]
+    assert r["p95_padat"] == 40 and r["puncak"] == 300 and r["puncak_waktu"].endswith("20:00:00")
+    assert 40 < r["rata_padat"] < 46 and r["p95_24jam"] == 40 and r["rata_24jam"] < 20
+    assert r["kuota_unduh_gb"] > 0 and d["harian"][0]["puncak"] == 300 and d["harian"][0]["puncak_jam"] == "20:00"
+    x = o.get(f"/api/bandwidth/ekspor?periode={per}")
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+    assert o.get("/api/bandwidth?periode=2026-13").status_code == 400
+    assert d["status"]["ok"] is True
+    # P95 nearest-rank: 20 sampel -> nilai ke-19 (spike tertinggi dibuang), bukan nilai maksimum
+    assert bw._p95(list(range(1, 21))) == 19 and bw._p95([5]) == 5
+    # interface WAN salah: status jelas, tidak ada baris tersimpan
+    main.CONFIG["BW_WAN"] = "ether9"
+    assert bw.ukur_bw(hari + timedelta(days=1, minutes=6), mono + 600) is None
+    assert o.get(f"/api/bandwidth?periode={per}").json()["status"] == {**bw._status, "ok": False}
+    assert "ether9" in bw._status["pesan"]
+    # deteksi otomatis RouterOS 6: gateway hanya IP, interface dari gateway-status; hasilnya disimpan 1 jam
+    main.CONFIG.update(BW_WAN="", UPSTREAM_WAN="")
+    bw._deteksi.update(iface=None, pada=0.0)
+    baca_rute = []
+
+    class ApiRos6:
+        def get_resource(self, path):
+            class R:
+                def get(self_, **kw):
+                    baca_rute.append(path)
+                    return [{"dst-address": "0.0.0.0/0", "gateway": "100.64.0.1", "active": "true",
+                             "gateway-status": "100.64.0.1 reachable via  ether1"}]
+            return R()
+    assert bw._iface_wan(ApiRos6()) == ["ether1"] and bw._iface_wan(ApiRos6()) == ["ether1"]
+    assert len(baca_rute) <= 2                                   # panggilan kedua memakai hasil tersimpan

@@ -318,6 +318,11 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
 <div class="khSum upSum" id="upRingkas" style="margin-top:10px"></div>
 <div class="khJam"><button data-j="24" class="on" onclick="muatUpstream(24)">24 jam</button><button data-j="168" onclick="muatUpstream(168)">7 hari</button><button data-j="720" onclick="muatUpstream(720)">30 hari</button><button onclick="ukurUpstream(this)">Ukur sekarang</button></div>
 <div class="plMsg" id="upMsg"></div>
+<div class="kuPanel" style="margin-top:10px;display:none" id="bwPanel"><h4>Laporan bandwidth (bahan negosiasi)</h4>
+ <div class="plSub">Pemakaian dari ISP induk, dihitung dari counter interface WAN tiap 5 menit (rata-rata per 5 menit, jadi spike beberapa detik tidak menggelembungkan angka). Pakai <b>P95 jam padat</b> sebagai dasar tawar: 95% waktu pemakaian di bawah angka itu.</div>
+ <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><input type="month" id="bwPeriode" onchange="muatBw()" style="max-width:170px"><a class="btnS" id="bwEkspor" href="#" download style="text-decoration:none">⬇ Excel</a></div>
+ <div id="bwIsi" style="margin-top:8px"></div>
+</div>
 <div class="kuPanel" style="margin-top:10px" id="upStatPanel"><h4>Tolok ukur upgrade bandwidth</h4><div class="plSub">Download total pelanggan pada rentang waktu yang dipilih. Keputusan upgrade dilihat dari <b>jam sibuk</b>, bukan rata-rata seharian. Pilih <b>30 hari</b> untuk gambaran yang lebih pasti.</div><div id="upStat"></div></div>
 <div class="kuPanel" style="margin-top:10px"><h4>Latensi ke internet (ms)</h4><div class="plSub" id="upLatInfo"></div><div style="position:relative"><svg id="upLatSvg" class="chartSvg" viewBox="0 0 720 200" preserveAspectRatio="none" style="width:100%;height:180px"></svg><div class="upTip" id="upLatTip"></div></div></div>
 <div class="kuPanel" style="margin-top:10px"><h4 id="upBwJudul">Trafik total pelanggan (Mbps)</h4><div class="plSub" id="upBwInfo"></div><div style="position:relative"><svg id="upBwSvg" class="chartSvg" viewBox="0 0 720 200" preserveAspectRatio="none" style="width:100%;height:180px"></svg><div class="upTip" id="upBwTip"></div></div><div class="chartLegend"><span class="legend"><i class="lg down"></i>Download</span><span class="legend"><i class="lg up"></i>Upload</span><span class="legend" id="upKapLg"><i class="lg" style="background:#b45309"></i>Kapasitas</span></div></div>
@@ -994,11 +999,25 @@ async function muatKartuUpstream(){
   $('upSub').textContent=n?`${n.rata_ms??'—'} ms · loss ${n.loss}%`+(n.pakai_persen!=null?` · WAN ${n.pakai_persen}%`:''):'Menunggu data';
  }catch(e){}
 }
-async function openUpstream(){ $('upstreamModal').classList.add('show'); await muatUpstream(up.jam);
+async function openUpstream(){ $('upstreamModal').classList.add('show'); if(saya.peran==='owner'){ $('bwPanel').style.display=''; if(!$('bwPeriode').value) $('bwPeriode').value=new Date().toLocaleDateString('sv-SE').slice(0,7); muatBw(); }
+ await muatUpstream(up.jam);
  // Pemantauan otomatis mati (Pengaturan): ukur sekali dari MikroTik saat halaman dibuka.
  if(up.data&&!up.data.pantau_otomatis){ $('upMsg').textContent='Mengukur dari MikroTik…';
   try{ await jsonAtauError(await fetch('/api/upstream/ukur',{method:'POST'})); $('upMsg').textContent=''; await muatUpstream(up.jam); muatKartuUpstream(); }
   catch(e){ $('upMsg').textContent=e.message; } } }
+// Laporan bandwidth WAN per bulan (owner): rata-rata & P95 jam padat, puncak, kuota, per hari.
+async function muatBw(){
+ const per=$('bwPeriode').value||new Date().toLocaleDateString('sv-SE').slice(0,7); $('bwEkspor').href='/api/bandwidth/ekspor?periode='+per;
+ let d; try{ d=await jsonAtauError(await fetch('/api/bandwidth?periode='+per,{cache:'no-store'})); }catch(e){ $('bwIsi').innerHTML='<div class="plSub">Gagal memuat: '+esc(e.message)+'</div>'; return; }
+ const st=d.status&&d.status.ok===false?'<div class="plSub" style="color:#b45309;margin-bottom:6px">⚠️ '+esc(d.status.pesan)+'</div>':'';
+ const r=d.ringkas, f=x=>x==null?'—':Number(x).toLocaleString('id-ID',{maximumFractionDigits:1}), j=d.jam_padat, jp=String(j[0]).padStart(2,'0')+':00–'+String((j[j.length-1]+1)%24).padStart(2,'0')+':00';
+ if(!r.sampel){ $('bwIsi').innerHTML=st+'<div class="plSub">Belum ada data bulan ini. '+(d.pantau?'Data mulai terkumpul tiap 5 menit sejak INDESO di-update.':'Pencatatan mati: nyalakan di Pengaturan → "Catat pemakaian bandwidth WAN".')+'</div>'; return; }
+ const kotak=(l,v,s)=>`<div class="blBox"><small>${l}</small><b>${v}</b>${s?`<div class="plSub">${s}</div>`:''}</div>`;
+ let h='<div class="khSum upSum">'+kotak('P95 jam padat',r.p95_padat==null?'—':f(r.p95_padat)+' Mbps',r.p95_padat==null?'belum ada data jam '+jp:'dasar tawar · '+jp)+kotak('Rata-rata jam padat',r.rata_padat==null?'—':f(r.rata_padat)+' Mbps')+kotak('Puncak 5 menit',f(r.puncak)+' Mbps',r.puncak_waktu?esc(r.puncak_waktu.replace('T',' ').slice(0,16)):'')+kotak('Rata-rata 24 jam',f(r.rata_24jam)+' Mbps','P95 '+f(r.p95_24jam))+'</div>';
+ h+='<div class="plSub" style="margin-top:6px">Kuota unduh '+f(r.kuota_unduh_gb)+' GB · unggah '+f(r.kuota_unggah_gb)+' GB · unggah jam padat rata '+f(r.unggah_rata_padat)+' Mbps · cakupan data '+r.cakupan_persen+'%'+(r.cakupan_persen<80?' (masih sedikit; angka makin kuat setelah sebulan penuh)':'')+' · WAN: '+esc(d.wan)+'</div>';
+ h+='<div style="margin-top:8px">'+d.harian.slice().reverse().map(x=>`<div class="plRow" style="cursor:default"><div><div class="plName">${esc(tglPendek(x.tanggal))}</div><div class="plSub">jam padat rata ${f(x.rata_padat)} · P95 ${f(x.p95_padat)} Mbps · ${f(x.kuota_gb)} GB</div></div><div class="plSub" style="text-align:right">puncak <b>${f(x.puncak)}</b> Mbps<br>${esc(x.puncak_jam)}</div></div>`).join('')+'</div>';
+ $('bwIsi').innerHTML=st+h;
+}
 async function muatUpstream(j){
  up.jam=j; document.querySelectorAll('#upstreamModal .khJam button[data-j]').forEach(b=>b.classList.toggle('on',+b.dataset.j===j));
  $('upMsg').textContent='';
