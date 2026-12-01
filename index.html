@@ -1439,7 +1439,7 @@ async function savePelanggan(){
   if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
   await loadPelanggan(); backPelanggan();
   const sc=d.secret, teksSecret=sc?(sc.ok?' · secret PPPoE '+sc.pesan:(sc.tertunda?' · ⚠️ MikroTik gagal ('+sc.pesan+'), dicoba ulang otomatis':' · secret: '+sc.pesan)):'';
-  $('plListMsg').style.color=sc&&!sc.ok?'#b45309':'#0b7a3b'; $('plListMsg').textContent='Data '+body.nama+' disimpan'+(d.tagihan_dihapus?(' · '+d.tagihan_dihapus+' tagihan belum bayar dihapus'):'')+teksSecret+'.';
+  $('plListMsg').style.color=sc&&!sc.ok?'#b45309':'#0b7a3b'; $('plListMsg').textContent='Data '+body.nama+' disimpan'+(d.tagihan_dihapus?(' · '+d.tagihan_dihapus+' tagihan belum bayar dihapus'):'')+((d.tagihan_disesuaikan||[]).length?(' · tagihan disesuaikan: '+d.tagihan_disesuaikan.map(x=>x.periode+' '+rp(x.lama)+' → '+rp(x.baru)).join(', ')):'')+((d.tagihan_dilewati||[]).length?(' · ⚠️ cek manual: '+d.tagihan_dilewati.map(x=>x.periode+' ('+x.alasan+')').join(', ')):'')+teksSecret+'.';
  }catch(e){ $('plMsg').style.color='#b42318'; $('plMsg').textContent='Gagal menyimpan: '+e.message; }
 }
 async function hapusPelanggan(){
