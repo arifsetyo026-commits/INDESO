@@ -368,6 +368,7 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
  <div id="utList"></div>
 </div>
 <div id="kuInsentif" style="display:none">
+ <div id="inRedeem"></div>
  <div class="blFilters" id="inLokasi" style="display:none"></div>
  <div class="blSum"><div class="blBox"><small>Komisi belum dibayar</small><b id="inTunggak" style="color:#b45309">—</b><small id="inTunggakN"></small></div><div class="blBox"><small>Sudah dibayar (24 bln)</small><b id="inDibayar" style="color:#0b7a3b">—</b><small>total</small></div><div class="blBox"><small>Tarif</small><b id="inTarif">—</b><small>per pelanggan lunas</small></div></div>
  <div class="plSub" style="margin-bottom:8px">Komisi hasil kerja bulan X dihitung dari tagihan bulan X+1 yang sudah lunas (pelanggan membayar di muka; + pelanggan gratis yang ditandai) dan dibayar awal bulan X+1. Contoh: tagihan November = hasil kerja Oktober, dibayar awal November. Pelanggan gratis yang ditandai baru dihitung mulai tanggal 1 bulan tagihannya. Angkanya final (terkunci) saat buku bulan X ditutup; bulan sebelum Penagihan dipakai dikunci manual oleh owner.</div>
@@ -2721,7 +2722,7 @@ async function muatRingkasanKu(){
   +((keluar.concat(masuk)).some(k=>!k.pengaruh_laba)?'<div class="plSub" style="margin-top:6px">* modal/prive: memengaruhi saldo kas, tidak dihitung laba.</div>':'')
   +(d.beban_kredit?'<div class="plSub" style="margin-top:6px">Beban termasuk pembelian kredit '+rp(d.beban_kredit)+' (belum tentu sudah dibayar).</div>':'')+'</div></div>';
  $('kuNUtang').textContent=d.utang.jumlah?'('+d.utang.jumlah+')':'';
- $('kuNIns').textContent=d.insentif_mitra.tertunggak_bulan.length?'('+d.insentif_mitra.tertunggak_bulan.length+')':'';
+ ku.insBulan=d.insentif_mitra.tertunggak_bulan.length; badgeIns(); muatRedeemKu();      // badge: bulan tertunggak / minta cair
  // transaksi terbaru
  h+='<div class="kuPanel" style="margin-top:12px"><h4>Transaksi terakhir</h4>'+(d.transaksi_terbaru.length?d.transaksi_terbaru.map(t=>`<div class="blRow ${t.status==='batal'?'kuBatal':''}"><div><div class="plName">${esc(t.kategori)}</div><div class="plSub">${esc(tglPendek(t.tanggal))} · ${esc(t.keterangan||'')} · oleh ${esc(t.dicatat_oleh)}${t.status==='batal'?' · DIBATALKAN':''}</div></div><div class="blKanan"><div class="blAmt ${t.jenis==='keluar'?'turun':'naik'}">${t.jenis==='keluar'?'−':'+'}${rp(t.jumlah)}</div></div></div>`).join(''):'<div class="muted">Belum ada transaksi. Mulai dari tab "+ Pencatatan Transaksi".</div>')+'</div>';
  const tn=d.tanpa_nota;
@@ -3473,8 +3474,33 @@ async function ubahKasMulai(){
 // ===== Komisi mitra: rekap per bulan + pembayaran =====
 ku.ins=null; ku.inBayar=null; ku.inLok=1;
 const IN_CHIP={lunas:'<span class="chip ok">Lunas</span>',sebagian:'<span class="chip warn">Sebagian</span>',belum:'<span class="chip bad">Belum dibayar</span>',nihil:'<span class="chip off">Tidak ada</span>'};
+// Permintaan pencairan komisi dari mitra (owner menyetujui = tercatat sebagai pembayaran komisi, bulan terlama dulu).
+const RD_CHIP={menunggu:'<span class="chip warn">Menunggu</span>',disetujui:'<span class="chip ok">Disetujui</span>',ditolak:'<span class="chip bad">Ditolak</span>',dibatalkan:'<span class="chip off">Dibatalkan mitra</span>'};
+async function muatRedeemKu(){
+ let d; try{ d=await jsonAtauError(await fetch('/api/keuangan/redeem',{cache:'no-store'})); }catch(e){ $('inRedeem').innerHTML=''; return; }
+ ku.rd=d; const hari=new Date().toLocaleDateString('sv-SE');
+ const tunggu=d.redeem.filter(x=>x.status==='menunggu'), lain=d.redeem.filter(x=>x.status!=='menunggu').slice(0,8);
+ if(!d.redeem.length){ $('inRedeem').innerHTML=''; return; }
+ const baris=x=>`<div class="blRow" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><div><div class="plName">#R${x.id} · ${esc(x.mitra)} <span class="plSub">(${esc(x.nama_lokasi)})</span></div><div class="plSub">Diajukan ${esc(tglPendek(x.dibuat_pada.slice(0,10)))} ${esc(x.dibuat_pada.slice(11,16))}${x.saldo!=null?' · saldo komisi '+rp(x.saldo):''}${x.catatan?' · '+esc(x.catatan):''}${x.status==='disetujui'?' · ditransfer '+esc(tglPendek(x.tanggal_bayar))+' ('+esc(x.metode)+') oleh '+esc(x.diproses_oleh):''}${x.alasan?' · alasan: '+esc(x.alasan):''}</div></div><div class="blKanan"><div class="blAmt">${rp(x.jumlah)}</div><div class="blAksi">${RD_CHIP[x.status]||''}</div></div></div>`
+  +(x.status==='menunggu'&&d.boleh_proses?`<div class="kuBayarForm" style="grid-template-columns:repeat(2,minmax(0,1fr)) auto auto"><div><small>Tanggal transfer</small><input type="date" id="rdTgl${x.id}" value="${hari}" max="${hari}"></div><div><small>Metode</small><select id="rdMet${x.id}"><option value="transfer">Transfer</option><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="lainnya">Lainnya</option></select></div><div><button class="btnS go" onclick="setujuiRedeem(${x.id},${x.jumlah},${jsq(x.mitra)})">Setujui</button></div><div><button class="btnS" style="color:#b42318" onclick="tolakRedeem(${x.id})">Tolak</button></div></div>`:'')+'</div>';
+ $('inRedeem').innerHTML=`<div class="kuPanel" style="margin-bottom:10px${tunggu.length?';border-color:#f3d48a;background:#fffaf0':''}"><h4>Permintaan pencairan komisi${tunggu.length?' <span class="chip warn">'+tunggu.length+' menunggu</span>':''}</h4><div class="plSub">Mitra mencairkan komisi sesuai kebutuhan (tidak boleh melebihi saldonya). Setujui setelah/saat mentransfer: otomatis tercatat sebagai pembayaran komisi, dibagi ke bulan komisi terlama lebih dulu.</div>${tunggu.map(baris).join('')}${lain.length?'<details style="margin-top:6px"><summary class="plSub" style="cursor:pointer">Riwayat ('+lain.length+')</summary>'+lain.map(baris).join('')+'</details>':''}</div>`;
+ ku.rdN=tunggu.length; badgeIns();
+}
+function badgeIns(){ const b=ku.insBulan||0, r=ku.rdN||0; $('kuNIns').textContent=r?'('+r+' minta cair)':(b?'('+b+')':''); }
+async function setujuiRedeem(id,jumlah,mitra){
+ const body={tanggal:$('rdTgl'+id).value,metode:$('rdMet'+id).value};
+ if(!confirm('Setujui pencairan #R'+id+' untuk '+mitra+' sebesar '+rp(jumlah)+'?\nTercatat sebagai pembayaran komisi ('+body.metode+', '+tglPendek(body.tanggal)+') dan saldo kas berkurang. Pastikan dananya ditransfer.')) return;
+ try{ const d=await jsonAtauError(await fetch('/api/keuangan/redeem/'+id+'/setujui',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
+  await muatInsentif(); kuPesan('Pencairan #R'+id+' '+rp(jumlah)+' disetujui ('+d.transaksi_ids.length+' catatan pembayaran komisi). Lampirkan bukti transfer di Riwayat Transaksi bila perlu.',true); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
+async function tolakRedeem(id){
+ const alasan=prompt('Tolak pencairan #R'+id+'? Tuliskan alasannya (akan dilihat mitra):'); if(alasan==null) return;
+ try{ await jsonAtauError(await fetch('/api/keuangan/redeem/'+id+'/tolak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alasan})})); await muatInsentif(); kuPesan('Pencairan #R'+id+' ditolak.',true); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
 async function muatInsentif(){
- $('inList').innerHTML='<div class="muted">Memuat…</div>';
+ $('inList').innerHTML='<div class="muted">Memuat…</div>'; muatRedeemKu();
  try{
   const d=await jsonAtauError(await fetch('/api/keuangan/insentif?sampai='+kuPeriodeIni()+'&lokasi='+ku.inLok)); ku.ins=d;
   // Tiap lokasi punya mitra & komisinya sendiri.
@@ -3482,7 +3508,7 @@ async function muatInsentif(){
   $('inLokasi').innerHTML=d.daftar_lokasi.map(l=>`<button class="${l.kode===d.lokasi?'on':''}" onclick="ku.inLok=${l.kode};ku.inBayar=null;muatInsentif()">${l.kode} · ${esc(l.nama)}</button>`).join('');
   $('inTunggak').textContent=rp(d.ringkasan.tertunggak); $('inTunggakN').textContent=d.ringkasan.bulan_tertunggak+' bulan';
   $('inDibayar').textContent=rp(d.ringkasan.dibayar_total); $('inTarif').textContent=d.rekap.length?rp(d.rekap[0].per_pelanggan):'—';
-  $('kuNIns').textContent=d.ringkasan.bulan_tertunggak?'('+d.ringkasan.bulan_tertunggak+')':'';
+  ku.insBulan=d.ringkasan.bulan_tertunggak; badgeIns();
   const hariIni=kuPeriodeIni();
   $('inList').innerHTML=d.rekap.length?d.rekap.map((b,i)=>{
    const berjalan=b.periode===geserPeriode(hariIni,1);     // tagihan bulan depan = hasil kerja bulan ini

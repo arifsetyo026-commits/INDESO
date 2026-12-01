@@ -78,6 +78,7 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
 .kas.aman:before{background:#75dc2e}
 .kas .angka{font-size:var(--fs-2xl);font-weight:900;color:#123c6b;margin:2px 0 4px}
 .kas.aman .angka{color:#06703a}
+.kas.saldo:before{background:#0b7a3b}.kas.saldo .angka{color:#06703a}
 .av{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:var(--fs-sm);background:#eef3ef;color:#5f7669}
 .av.ok{background:#dcf5e5;color:#0b7a3b}.av.warn{background:#fff1c9;color:#8a5a00}.av.bad{background:#fde4e1;color:#b42318}
 .row .kiri{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
@@ -105,6 +106,19 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
   <button data-s="telat" onclick="setFilter('telat')"><small><i style="background:#d92d20"></i>Terlambat</small><strong id="nTelat" style="color:#b42318">—</strong></button>
  </div>
  <div class="rinciK" id="rinciK"><div class="rumus" id="insRumus"></div><div class="ket" id="insBayar"></div></div>
+ <div class="panel kas saldo" id="rdRingkas" style="margin-bottom:12px;display:none">
+  <div class="nav" style="margin-bottom:6px"><b>Saldo komisi</b><button class="btn go" id="rdTombol" onclick="bukaRedeem()">Cairkan</button></div>
+  <div id="rdInfo" class="sub"></div>
+ </div>
+ <div class="panel form" id="rdView" style="display:none">
+  <div class="nav"><b>Cairkan komisi</b><button class="btn" onclick="tutupForm()">‹ Kembali</button></div>
+  <div class="note" style="margin-top:0">Ajukan pencairan sebesar yang Anda perlukan, sisanya tetap tersimpan sebagai saldo. Owner akan menyetujui lalu mentransfer dananya. Jumlah tidak boleh melebihi saldo yang bisa dicairkan.</div>
+  <div class="sub" id="rdSaldoForm" style="margin-top:8px"></div>
+  <label>Jumlah (Rp)</label><input id="rdJml" inputmode="numeric" oninput="this.value=this.value.replace(/\D/g,'')?Number(this.value.replace(/\D/g,'')).toLocaleString('id-ID'):''">
+  <label>Catatan untuk owner (opsional)</label><input id="rdCat" maxlength="200" placeholder="mis. transfer ke BRI a.n. …, atau keperluan">
+  <div class="btns"><button class="btn go" id="rdBtn" onclick="kirimRedeem()">Ajukan pencairan</button></div><div class="msg" id="rdMsg"></div>
+  <div class="nav" style="margin-top:16px"><b>Riwayat pencairan</b></div><div id="rdList"></div>
+ </div>
  <div class="panel kas" id="kasRingkas" style="margin-bottom:12px;display:none">
   <div class="nav" style="margin-bottom:6px"><b>Kas wilayah</b><button class="btn go" onclick="bukaSetor()">Setor ke Pusat</button></div>
   <div id="kasInfo" class="sub"></div><div class="msg" id="kasMsg"></div>
@@ -162,7 +176,7 @@ window.fetch=async(...arg)=>{const r=await _fetchAsli(...arg); if(r.status===401
 const $=id=>document.getElementById(id);
 async function keluar(){ if(!confirm('Keluar dari akun ini?')) return; try{await _fetchAsli('/api/logout',{method:'POST'});}catch(e){} location.replace('/login'); }
 // Satu tampilan aktif sekaligus (daftar / ubah kontak / password / gangguan / setor ke Pusat).
-const VIEWS=['listView','formView','pwView','tiketView','kasView'];
+const VIEWS=['listView','formView','pwView','tiketView','kasView','rdView'];
 function lihat(id){ VIEWS.forEach(v=>$(v).style.display=v===id?'block':'none'); if(id!=='listView') window.scrollTo(0,0); }
 function bukaPassword(){ lihat('pwView'); $('pwMsg').textContent=''; $('pwLama').focus(); }
 async function simpanPassword(){
@@ -302,6 +316,39 @@ async function kirimSetor(){
  catch(e){ m.style.color='#b42318'; m.textContent='Gagal: '+e.message; }
  finally{ $('ksBtn').disabled=false; }
 }
+// ===== Saldo & pencairan komisi (redeem) =====
+const RD_CHIP={menunggu:'<span class="chip warn">Menunggu owner</span>',disetujui:'<span class="chip ok">Disetujui</span>',ditolak:'<span class="chip bad">Ditolak</span>',dibatalkan:'<span class="chip off">Dibatalkan</span>'};
+function tWaktuR(s){ return s?tgl(s.slice(0,10))+' '+s.slice(11,16):''; }
+async function muatRedeem(){
+ try{ const r=await fetch('/api/mitra/redeem',{cache:'no-store'}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
+  st.rd=d; $('rdRingkas').style.display='block';
+  const tunggu=d.riwayat.find(x=>x.status==='menunggu');
+  $('rdInfo').innerHTML='<div class="sub" style="font-weight:700">Bisa dicairkan</div><div class="angka">'+rp(d.tersedia)+'</div>'
+   +'Saldo komisi <b>'+rp(d.saldo)+'</b>'+(d.menunggu?' · '+rp(d.menunggu)+' sedang menunggu persetujuan owner':'')
+   +(tunggu?'':(d.riwayat[0]&&d.riwayat[0].status==='ditolak'?'<br><span style="color:#b42318">Permintaan terakhir ditolak: '+esc(d.riwayat[0].alasan||'')+'</span>':''));
+  $('rdTombol').style.display=d.boleh_ajukan&&!tunggu&&d.tersedia>0?'':'none';
+  $('rdSaldoForm').innerHTML='Bisa dicairkan: <b>'+rp(d.tersedia)+'</b>';
+  $('rdList').innerHTML=d.riwayat.length?d.riwayat.map(x=>`<div class="row"><div class="info" style="cursor:default"><div class="name">#R${x.id} · ${rp(x.jumlah)}</div><div class="sub">Diajukan ${esc(tWaktuR(x.dibuat_pada))}${x.status==='disetujui'?' · ditransfer '+esc(tgl(x.tanggal_bayar))+' ('+esc(x.metode)+')':''}${x.alasan?' · alasan: '+esc(x.alasan):''}${x.catatan?'<br>'+esc(x.catatan):''}</div></div><div class="right">${RD_CHIP[x.status]||''}${x.status==='menunggu'&&d.boleh_ajukan?`<button class="btn" onclick="batalRedeem(${x.id})">Batalkan</button>`:''}</div></div>`).join('')
+   :'<div class="muted">Belum ada pencairan.</div>';
+ }catch(e){ $('rdRingkas').style.display='none'; }
+}
+function bukaRedeem(){ lihat('rdView'); $('rdJml').value=''; $('rdCat').value=''; $('rdMsg').textContent=''; $('rdJml').focus(); }
+async function kirimRedeem(){
+ const m=$('rdMsg'), jumlah=Number($('rdJml').value.replace(/\D/g,'')); m.style.color='#b42318';
+ if(!(jumlah>0)){ m.textContent='Isi jumlah yang ingin dicairkan.'; return; }
+ if(st.rd&&jumlah>st.rd.tersedia){ m.textContent='Jumlah melebihi saldo yang bisa dicairkan ('+rp(st.rd.tersedia)+').'; return; }
+ if(!confirm('Ajukan pencairan komisi '+rp(jumlah)+'?')) return;
+ $('rdBtn').disabled=true;
+ try{ const r=await fetch('/api/mitra/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jumlah,catatan:$('rdCat').value.trim()||null})}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
+  m.style.color='#0b7a3b'; m.textContent='Permintaan #R'+d.id+' terkirim ke owner. Anda akan melihat statusnya di sini.'; $('rdJml').value=''; $('rdCat').value=''; await muatRedeem(); }
+ catch(e){ m.textContent='Gagal: '+e.message; }
+ finally{ $('rdBtn').disabled=false; }
+}
+async function batalRedeem(id){
+ if(!confirm('Batalkan permintaan pencairan #R'+id+'?')) return;
+ try{ const r=await fetch('/api/mitra/redeem/'+id+'/batal',{method:'POST'}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status)); await muatRedeem(); }
+ catch(e){ $('rdMsg').style.color='#b42318'; $('rdMsg').textContent='Gagal: '+e.message; }
+}
 const T_CHIP={baru:'<span class="chip bad">Menunggu teknisi</span>',dikerjakan:'<span class="chip warn">Sedang dikerjakan</span>',selesai:'<span class="chip ok">Selesai</span>',batal:'<span class="chip off">Dibatalkan</span>'};
 function tWaktu(s){ if(!s) return ''; return tgl(s.slice(0,10))+' '+s.slice(11,16); }
 async function muatTiket(){
@@ -337,6 +384,6 @@ async function simpan(){
   tutupForm(); await muat(); $('msg').style.color='#0b7a3b'; $('msg').textContent='Data '+body.nama+' disimpan.';
  }catch(e){ $('fMsg').style.color='#b42318'; $('fMsg').textContent='Gagal menyimpan: '+e.message; }
 }
-(function(){const t=new Date();st.periode=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');muat();muatTiket();muatKas()})();
+(function(){const t=new Date();st.periode=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');muat();muatTiket();muatKas();muatRedeem()})();
 </script>
 </body></html>
