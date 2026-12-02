@@ -5076,6 +5076,30 @@ def _ringkasan_aset(conn, akhir: str) -> dict:
     return {"harga_perolehan": harga, "akumulasi": akum, "nilai_buku": harga - akum, "daftar": daftar}
 
 
+_KAT_BAGI_HASIL = "Bagi hasil admin wilayah"
+
+
+def _bagian_admin_tercatat(conn, awal: str, akhir: str) -> int:
+    """Bagian admin wilayah (bagi hasil: % dari laba bersih WILAYAH ITU, hanya wilayah yang punya admin/pemegang kas)
+    untuk bulan buku yang SUDAH DITUTUP dengan awal bulan di [awal, akhir). Uang ini ditahan admin wilayah saat buku
+    ditutup, jadi bagi usaha: beban (mengurangi laba) dan uang keluar (mengurangi kas). Bulan yang bukunya masih terbuka
+    belum dihitung; bila buku dibuka kembali, otomatis hilang lagi."""
+    mulai = (CONFIG.get("BAGI_HASIL_MULAI") or "").strip() or "2027-01"
+    if akhir <= f"{mulai}-01" or not int(CONFIG.get("BAGI_HASIL_ADMIN_PERSEN") or 0):
+        return 0
+    try:
+        tutup = conn.execute("SELECT MAX(periode) FROM tutup_buku").fetchone()[0] or ""
+        if tutup < mulai:
+            return 0
+        wilayah = [r[0] for r in conn.execute("SELECT kode FROM lokasi WHERE kode != 1 AND pj_kas IS NOT NULL AND pj_kas != ''")]
+        if not wilayah or not conn.execute("SELECT 1 FROM pengaturan WHERE kunci = ?", (_KUNCI_KAS_MULAI,)).fetchone():
+            return 0
+    except sqlite3.OperationalError:
+        return 0
+    return sum(b["bagian_admin"] for kode in wilayah for b in _bagi_hasil_wilayah(conn, kode)["bulan"]
+               if b["ditutup"] and awal <= f"{b['periode']}-01" < akhir)
+
+
 def _ringkas_periode(conn, periode: str) -> dict:
     awal, akhir = _batas_periode(periode)
     return _ringkas_antara(conn, awal, akhir, periode)
@@ -5142,20 +5166,26 @@ def _ringkas_antara(conn, awal: str, akhir: str, periode: Optional[str] = None) 
         # Baris tiruan (id 0): bukan kategori yang bisa dipilih saat mencatat transaksi.
         gabung[0] = {"id": 0, "nama": _KAT_PENYUSUTAN, "jenis": "keluar", "pengaruh_laba": 1, "aset": False,
                      "penyusutan": True, "total": susut[0], "n": susut[1], "kredit": 0}
+    bagi_hasil = _bagian_admin_tercatat(conn, awal, akhir)
+    if bagi_hasil:
+        # Baris tiruan (id -1): dihitung dari bagi hasil wilayah, bukan transaksi yang dicatat.
+        gabung[-1] = {"id": -1, "nama": _KAT_BAGI_HASIL, "jenis": "keluar", "pengaruh_laba": 1, "aset": False,
+                      "bagi_hasil": True, "total": bagi_hasil, "n": 1, "kredit": 0}
     pendapatan = langganan[0] + masuk_ops
-    beban = keluar_tunai + beban_kredit + susut[0]
+    beban = keluar_tunai + beban_kredit + susut[0] + bagi_hasil
     return {
         "periode": periode,
         "pendapatan_langganan": langganan[0], "jumlah_pembayaran": langganan[1],
         "pendapatan_lain": masuk_ops, "pendapatan": pendapatan,
         "beban": beban, "beban_kredit": beban_kredit, "beban_tunai": keluar_tunai, "penyusutan": susut[0],
+        "bagi_hasil_admin": bagi_hasil,
         "laba": pendapatan - beban,
         "beli_aset": beli_aset_tunai + beli_aset_kredit, "beli_aset_tunai": beli_aset_tunai,
         "beli_aset_kredit": beli_aset_kredit,
         "modal_masuk": masuk_lain, "prive": prive, "bayar_utang": bayar_utang,
         "talangan_masuk": talangan_masuk, "talangan_kembali": talangan_kembali,
         "arus_kas": (pendapatan + masuk_lain + talangan_masuk - keluar_tunai - beli_aset_tunai - prive - bayar_utang
-                     - talangan_kembali),
+                     - talangan_kembali - bagi_hasil),
         "per_kategori": sorted(gabung.values(), key=lambda g: -g["total"]),
     }
 
@@ -5167,7 +5197,7 @@ def _saldo_kas_sampai(conn, tanggal_eksklusif: str) -> int:
                          (tanggal_eksklusif,)).fetchone()[0]
     keluar = conn.execute("SELECT COALESCE(SUM(jumlah),0) FROM transaksi WHERE status='aktif' AND jenis='keluar' AND tanggal < ?",
                           (tanggal_eksklusif,)).fetchone()[0]
-    return lunas + masuk - keluar
+    return lunas + masuk - keluar - _bagian_admin_tercatat(conn, "0000-01-01", tanggal_eksklusif)
 
 
 def _kas_terendah(conn, awal: str, akhir: str, saldo_awal: int) -> dict:
@@ -5531,9 +5561,11 @@ def keuangan_valuasi(request: Request):
             r = _ringkas_periode(conn, per)
             bunga = sum(k["total"] for k in r["per_kategori"] if k["nama"] == _KAT_BUNGA and k["jenis"] == "keluar")
             adm = admin_wil.get(per, 0)
+            # Bulan yang bukunya sudah ditutup: bagian admin sudah menjadi beban di laba (jangan dikurangi dua kali).
             rinci.append({"periode": per, "pendapatan": r["pendapatan"], "beban": r["beban"], "laba": r["laba"],
                           "penyusutan": r["penyusutan"], "bunga": bunga, "bagian_admin_wilayah": adm,
-                          "ebitda": r["laba"] + r["penyusutan"] + bunga - adm})
+                          "bagian_admin_tercatat": r["bagi_hasil_admin"],
+                          "ebitda": r["laba"] + r["penyusutan"] + bunga - (adm - r["bagi_hasil_admin"])})
         # --- indikator kualitas ---
         def aktif_pada(tgl: str) -> int:
             return conn.execute(
@@ -8164,7 +8196,8 @@ def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
             "di_tangan": (masuk_total - diterima) if pj else 0, "wajib_setor": max(0, wajib),
             "menunggu": {"n": setor.get("menunggu", (0, 0))[0], "jumlah": setor.get("menunggu", (0, 0))[1]},
             "tanpa_bukti": setor.get("tanpa_bukti", (0, 0))[0], "diterima_total": diterima,
-            "bagian_admin_ditahan": ditahan, "bagi_hasil": bh}
+            "bagian_admin_ditahan": ditahan, "bagi_hasil": bh,
+            "pinjaman": _daftar_pinjaman(conn, lokasi, limit=10) if pj else []}
 
 
 def _daftar_setoran(conn, lokasi: Optional[int] = None, limit: int = 30) -> list[dict]:
@@ -8412,6 +8445,113 @@ async def mitra_kas_bukti(sid: int, request: Request):
 @app.get("/api/mitra/kas/setoran/{sid}/bukti")
 def mitra_kas_lihat_bukti(sid: int, request: Request):
     return kas_wilayah_lihat_bukti(sid, request)
+
+
+# --- Pinjaman Pusat ke wilayah (bagi hasil tahap 2) ---
+# Wilayah yang rugi / kasnya tidak cukup menutup beban mengajukan pinjaman ke Pusat (seperti meminta material). Owner
+# menyetujui saat uangnya diberikan (tanggal cair) atau menolak dengan alasan. Pinjaman yang cair di bulan X wajib
+# dikembalikan dari laba bersih wilayah mulai bulan X+1, SEBELUM laba dibagi (lihat _bagi_hasil_wilayah). Bagi usaha
+# secara keseluruhan ini perpindahan uang Pusat → wilayah, bukan pendapatan/beban.
+
+def _daftar_pinjaman(conn, lokasi: Optional[int] = None, limit: int = 30) -> list[dict]:
+    _skema_kas_wilayah(conn)
+    rows = conn.execute("SELECT p.*, l.nama AS nama_lokasi FROM pinjaman_wilayah p LEFT JOIN lokasi l ON l.kode = p.lokasi "
+                        + ("WHERE p.lokasi = ? " if lokasi is not None else "")
+                        + "ORDER BY p.status = 'menunggu' DESC, p.id DESC LIMIT ?",
+                        ((lokasi, limit) if lokasi is not None else (limit,))).fetchall()
+    return [dict(r) for r in rows]
+
+
+class PinjamanIn(BaseModel):
+    jumlah: int
+    alasan: str
+
+
+def _ajukan_pinjaman(lokasi: int, d: PinjamanIn, request: Request) -> dict:
+    _boleh_lokasi_kas(request, lokasi)
+    alasan = " ".join(d.alasan.split())[:300]
+    if not 0 < d.jumlah <= 100_000_000:
+        raise HTTPException(status_code=400, detail="Jumlah pinjaman tidak valid.")
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Tuliskan untuk apa pinjaman ini (mis. bayar bandwidth, kas minus).")
+    oleh = _oleh(request)
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM pinjaman_wilayah WHERE lokasi = ? AND status = 'menunggu'", (lokasi,)).fetchone():
+            raise HTTPException(status_code=409, detail="Masih ada pengajuan pinjaman yang menunggu persetujuan Pusat.")
+        pid = conn.execute("INSERT INTO pinjaman_wilayah (lokasi, jumlah, alasan, diminta_oleh, diminta_pada) VALUES (?,?,?,?,?)",
+                           (lokasi, d.jumlah, alasan, oleh, _sekarang_str())).lastrowid
+        nama = (conn.execute("SELECT nama FROM lokasi WHERE kode = ?", (lokasi,)).fetchone() or [str(lokasi)])[0]
+        conn.commit()
+    catat_aktivitas(oleh, "pinjaman_wilayah", f"#PJ{pid} {nama}: ajukan pinjaman {_rp(d.jumlah)} · {alasan[:120]}")
+    teks = (f"🏦 <b>Pengajuan pinjaman wilayah</b> #PJ{pid}\n\nWilayah: <b>{_esc(nama)}</b> (oleh {_esc(oleh)})\n"
+            f"Jumlah: <b>{_rp(d.jumlah)}</b>\nKeperluan: {_esc(alasan)}\n\nDikembalikan dari laba wilayah bulan berikutnya "
+            "sebelum laba dibagi. Setujui/tolak di dashboard → Keuangan → Kas Wilayah.")
+    if _chat_owner():
+        for chat in _chat_owner():
+            kirim_telegram_ke(chat, teks)
+    else:
+        send_telegram_message(teks)
+    return {"ok": True, "id": pid}
+
+
+def _batal_pinjaman(lokasi: int, pid: int, request: Request) -> dict:
+    _boleh_lokasi_kas(request, lokasi)
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        n = conn.execute("UPDATE pinjaman_wilayah SET status = 'batal', diproses_oleh = ?, diproses_pada = ? "
+                         "WHERE id = ? AND lokasi = ? AND status = 'menunggu'",
+                         (_oleh(request), _sekarang_str(), pid, lokasi)).rowcount
+        conn.commit()
+    if not n:
+        raise HTTPException(status_code=409, detail="Pengajuan ini sudah diproses.")
+    catat_aktivitas(_oleh(request), "pinjaman_wilayah", f"#PJ{pid} dibatalkan pengaju")
+    return {"ok": True}
+
+
+@app.post("/api/mitra/pinjaman")
+def mitra_ajukan_pinjaman(d: PinjamanIn, request: Request):
+    return _ajukan_pinjaman(_lokasi_mitra(request), d, request)
+
+
+@app.post("/api/mitra/pinjaman/{pid}/batal")
+def mitra_batal_pinjaman(pid: int, request: Request):
+    return _batal_pinjaman(_lokasi_mitra(request), pid, request)
+
+
+class ProsesPinjamanIn(BaseModel):
+    setujui: bool
+    tanggal_cair: Optional[str] = None     # tanggal uang diberikan; kosong = hari ini
+    catatan: Optional[str] = None          # wajib bila ditolak (alasan)
+
+
+@app.post("/api/kas-wilayah/pinjaman/{pid}/proses")
+def kas_wilayah_proses_pinjaman(pid: int, d: ProsesPinjamanIn, request: Request):
+    _wajib_owner(request, "Hanya owner yang bisa menyetujui atau menolak pinjaman wilayah.")
+    catatan = (d.catatan or "").strip()[:300] or None
+    if not d.setujui and not (catatan and len(catatan) >= 3):
+        raise HTTPException(status_code=400, detail="Tuliskan alasan penolakan (dilihat admin wilayah).")
+    tanggal = d.tanggal_cair or datetime.now().strftime("%Y-%m-%d")
+    if d.setujui:
+        _cek_tanggal_lalu(tanggal, "Tanggal cair")
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        p = conn.execute("SELECT * FROM pinjaman_wilayah WHERE id = ?", (pid,)).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Pengajuan tidak ditemukan.")
+        if p["status"] != "menunggu":
+            raise HTTPException(status_code=409, detail="Pengajuan ini sudah diproses.")
+        if d.setujui:
+            _wajib_buku_terbuka(conn, tanggal)        # bulan cair menentukan mulai pengembalian
+        conn.execute("UPDATE pinjaman_wilayah SET status = ?, tanggal_cair = ?, diproses_oleh = ?, diproses_pada = ?, "
+                     "catatan = ? WHERE id = ?", ("disetujui" if d.setujui else "ditolak", tanggal if d.setujui else None,
+                                                   _oleh(request), _sekarang_str(), catatan, pid))
+        conn.commit()
+    catat_aktivitas(_oleh(request), "pinjaman_wilayah", f"#PJ{pid} lokasi {p['lokasi']} {_rp(p['jumlah'])}: "
+                    + (f"DISETUJUI, cair {tanggal}" if d.setujui else f"ditolak ({catatan})"))
+    return {"ok": True}
 
 # ADMIN WILAYAH (halaman & /api/wilayah/*) → indeso/wilayah.py (dimuat di akhir berkas ini).
 

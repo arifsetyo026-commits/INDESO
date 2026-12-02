@@ -133,6 +133,12 @@ body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media
   <label>Catatan (opsional)</label><input id="ksCat" maxlength="300">
   <div class="btns"><button class="btn go" id="ksBtn" onclick="kirimSetor()">Kirim setoran</button></div><div class="msg" id="ksMsg"></div>
   <div class="nav" style="margin-top:16px"><b>Riwayat setoran</b></div><div id="ksList"></div>
+  <div class="nav" style="margin-top:16px"><b>Pinjaman dari Pusat</b></div>
+  <div class="note" style="margin-top:0">Bila kas wilayah tidak cukup menutup beban (mis. bulan rugi), ajukan pinjaman ke Pusat. Dikembalikan otomatis dari laba wilayah mulai bulan berikutnya, sebelum laba dibagi.</div>
+  <label>Jumlah pinjaman (Rp)</label><input id="pjJml" inputmode="numeric">
+  <label>Untuk keperluan apa</label><input id="pjAlasan" maxlength="300" placeholder="mis. bayar bandwidth, kas minus">
+  <div class="btns"><button class="btn go" id="pjBtn" onclick="ajukanPinjaman()">Ajukan pinjaman</button></div><div class="msg" id="pjMsg"></div>
+  <div id="pjList"></div>
  </div>
  <div class="panel" id="listView">
   <div class="cariBar"><input class="search" id="cari" placeholder="Cari nama atau username…" oninput="render()" style="flex:1;min-width:0;margin-bottom:0"><button class="btn" onclick="eksporExcel()" title="Unduh daftar pelanggan bulan ini (Excel)">⬇ Excel</button></div>
@@ -296,7 +302,23 @@ async function muatKas(){
   $('ksList').innerHTML=d.setoran.length?d.setoran.map(x=>`<div class="row"><div class="info" style="cursor:default"><div class="name">#S${x.id} · ${rp(x.jumlah)}</div><div class="sub">${tgl(x.tanggal)} · ${esc(x.metode)}${x.alasan_tolak?' · ditolak: '+esc(x.alasan_tolak):''}</div></div>
    <div class="right">${KS_STATUS[x.status]||''}${x.ada_bukti?`<a class="btn" href="/api/mitra/kas/setoran/${x.id}/bukti" target="_blank" rel="noopener">Bukti</a>`:''}${x.status==='tanpa_bukti'||x.status==='ditolak'?`<label class="btn" style="cursor:pointer">Kirim bukti<input type="file" accept="image/*,application/pdf" style="display:none" onchange="kirimBukti(${x.id},this.files[0])"></label>`:''}</div></div>`).join('')
    :'<div class="muted">Belum ada setoran.</div>';
+  const pj=p.pinjaman||[], tunggu=pj.some(x=>x.status==='menunggu');
+  $('pjBtn').disabled=tunggu; $('pjBtn').textContent=tunggu?'Menunggu persetujuan Pusat':'Ajukan pinjaman';
+  $('pjList').innerHTML=pj.map(x=>`<div class="row"><div class="info" style="cursor:default"><div class="name">#PJ${x.id} · ${rp(x.jumlah)}</div><div class="sub">${tgl(x.diminta_pada.slice(0,10))} · ${esc(x.alasan||'')}${x.tanggal_cair?' · cair '+tgl(x.tanggal_cair):''}${x.catatan?' · '+esc(x.catatan):''}</div></div><div class="right">${PJ_CHIP[x.status]||''}${x.status==='menunggu'?`<button class="btn" onclick="batalPinjaman(${x.id})">Batalkan</button>`:''}</div></div>`).join('');
  }catch(e){ $('kasRingkas').style.display='none'; }
+}
+const PJ_CHIP={menunggu:'<span class="chip warn">Menunggu Pusat</span>',disetujui:'<span class="chip ok">Cair</span>',ditolak:'<span class="chip bad">Ditolak</span>',batal:'<span class="chip off">Dibatalkan</span>'};
+async function ajukanPinjaman(){
+ const m=$('pjMsg'), body={jumlah:Number($('pjJml').value.replace(/\D/g,'')),alasan:$('pjAlasan').value.trim()}; m.style.color='#b42318';
+ if(!(body.jumlah>0)){ m.textContent='Isi jumlah pinjaman.'; return; } if(body.alasan.length<5){ m.textContent='Tuliskan keperluan pinjaman.'; return; }
+ if(!confirm('Ajukan pinjaman '+rp(body.jumlah)+' ke Pusat? Dikembalikan dari laba wilayah bulan berikutnya.')) return;
+ try{ const r=await fetch('/api/mitra/pinjaman',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
+  m.style.color='#0b7a3b'; m.textContent='Pengajuan #PJ'+d.id+' terkirim ke Pusat.'; $('pjJml').value=''; $('pjAlasan').value=''; await muatKas(); }
+ catch(e){ m.textContent='Gagal: '+e.message; }
+}
+async function batalPinjaman(id){ if(!confirm('Batalkan pengajuan #PJ'+id+'?')) return;
+ try{ const r=await fetch('/api/mitra/pinjaman/'+id+'/batal',{method:'POST'}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status)); await muatKas(); }
+ catch(e){ $('pjMsg').style.color='#b42318'; $('pjMsg').textContent='Gagal: '+e.message; }
 }
 function bukaSetor(){ lihat('kasView');
  const p=st.kas.posisi, hari=new Date().toLocaleDateString('sv-SE'); $('ksJml').value=p.wajib_setor?Number(p.wajib_setor).toLocaleString('id-ID'):'';

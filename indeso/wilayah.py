@@ -168,6 +168,17 @@ async def wilayah_kas_bukti(sid: int, request: Request):
     return await inti._unggah_bukti_setoran(sid, request)
 
 
+@router.post("/api/wilayah/pinjaman")
+def wilayah_ajukan_pinjaman(d: inti.PinjamanIn, request: Request):
+    """Admin wilayah (pemegang kas) mengajukan pinjaman ke Pusat saat kas wilayah tidak cukup menutup beban."""
+    return inti._ajukan_pinjaman(_lokasi_wilayah(request)["kode"], d, request)
+
+
+@router.post("/api/wilayah/pinjaman/{pid}/batal")
+def wilayah_batal_pinjaman(pid: int, request: Request):
+    return inti._batal_pinjaman(_lokasi_wilayah(request)["kode"], pid, request)
+
+
 @router.get("/api/wilayah/kas/setoran/{sid}/bukti")
 def wilayah_kas_lihat_bukti(sid: int, request: Request):
     return inti.kas_wilayah_lihat_bukti(sid, request)

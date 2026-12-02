@@ -1524,7 +1524,8 @@ def test_valuasi(siap):
     v2 = o.get("/api/keuangan/valuasi").json()
     assert v2["mrr"] == v["mrr"] - 25000 and v2["mrr_kotor"] == v["mrr_kotor"]
     # ebitda = laba + penyusutan + bunga - bagian admin wilayah
-    assert all(b["ebitda"] == b["laba"] + b["penyusutan"] + b["bunga"] - b["bagian_admin_wilayah"] for b in v2["bulan_dihitung"])
+    assert all(b["ebitda"] == b["laba"] + b["penyusutan"] + b["bunga"] - (b["bagian_admin_wilayah"] - b["bagian_admin_tercatat"])
+               for b in v2["bulan_dihitung"])
 
 
 def test_keandalan_backup_harian_healthz_dan_bayar_ganda(siap):
@@ -4748,9 +4749,24 @@ def test_bagi_hasil_wilayah(siap):
     assert trx(jenis="masuk", kategori_id=masuk, lokasi=3, jumlah=70000).status_code == 200
     v = {x["periode"]: x for x in o.get("/api/keuangan/valuasi").json()["bulan_dihitung"]}
     assert v[per]["bagian_admin_wilayah"] == b["bagian_admin"]
+    r0 = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    assert r0["bagi_hasil_admin"] == 0                                                  # buku belum ditutup
     assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
     w = {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}
     kas_op = tagihan + 50000 - 20000
+    # Ikhtisar: setelah buku ditutup, bagian admin W2 (40% laba bersih W2) = beban & uang keluar; neraca tetap seimbang
+    bagian = round(laba * 0.4)
+    r1 = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    assert r1["bagi_hasil_admin"] == bagian and r1["beban"] == r0["beban"] + bagian and r1["laba"] == r0["laba"] - bagian
+    assert r1["saldo_akhir"] == r0["saldo_akhir"] - bagian
+    assert any(x["nama"] == "Bagi hasil admin wilayah" and x["total"] == bagian for x in r1["per_kategori"])
+    assert o.get("/api/keuangan/keseluruhan").json()["neraca"]["seimbang"]
+    vb = {x["periode"]: x for x in o.get("/api/keuangan/valuasi").json()["bulan_dihitung"]}[per]
+    assert vb["bagian_admin_tercatat"] == bagian and vb["ebitda"] == vb["laba"] + vb["penyusutan"] + vb["bunga"]  # tidak dobel
+    # buka buku: bagian admin belum tercatat lagi
+    assert o.post(f"/api/keuangan/tutup-buku/{per}/buka", json={"alasan": "cek ulang"}).status_code == 200
+    assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["bagi_hasil_admin"] == 0
+    assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
     assert w[2]["bagian_admin_ditahan"] == round(laba * 0.4) and w[2]["wajib_setor"] == kas_op - round(laba * 0.4)
     # admin wilayah melihat rincian yang sama (lihat saja)
     from fastapi.testclient import TestClient
@@ -5093,3 +5109,44 @@ def test_biaya_pasang_masuk_kas_dan_piutang_kumulatif(siap):
     p_ini = o.get("/api/keuangan/keseluruhan").json()["piutang"]["total"]
     o.post(f"/api/tagihan/buat?periode={main._geser_periode(per, 1)}")
     assert o.get("/api/keuangan/keseluruhan").json()["piutang"]["total"] == p_ini
+
+
+def test_pinjaman_wilayah(siap):
+    """Admin wilayah (pemegang kas) mengajukan pinjaman ke Pusat: wajib keperluan, satu pengajuan menunggu, owner
+    dikabari Telegram, owner menyetujui (tanggal cair) atau menolak dengan alasan. Pinjaman yang cair menjadi sisa
+    pinjaman yang dikembalikan dari laba bulan berikutnya sebelum laba dibagi."""
+    main, o, k, m = siap
+    from fastapi.testclient import TestClient
+    per = datetime.now().strftime("%Y-%m")
+    main.CONFIG["BAGI_HASIL_MULAI"], main.CONFIG["BAGI_HASIL_ADMIN_PERSEN"] = per, 40
+    assert k.post("/api/lokasi", json={"nama": "Wilayah 2"}).json()["kode"] == 2
+    o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    w = TestClient(main.app)
+    w.post("/api/login", json={"username": "dewi", "password": "wilayahpass1"})
+    assert w.post("/api/wilayah/pinjaman", json={"jumlah": 500000, "alasan": "bayar bandwidth"}).status_code == 403  # belum pemegang kas
+    assert o.put("/api/lokasi/2/pj-kas", json={"username": "dewi"}).status_code == 200
+    assert w.post("/api/wilayah/pinjaman", json={"jumlah": 500000, "alasan": "x"}).status_code == 400
+    assert w.post("/api/wilayah/pinjaman", json={"jumlah": 0, "alasan": "bayar bandwidth"}).status_code == 400
+    main._terkirim.clear()
+    r = w.post("/api/wilayah/pinjaman", json={"jumlah": 500000, "alasan": "bayar bandwidth bulan ini"})
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    assert any("Pengajuan pinjaman wilayah" in x["data"].get("text", "") for x in main._terkirim)
+    assert w.post("/api/wilayah/pinjaman", json={"jumlah": 1000, "alasan": "lagi dong"}).status_code == 409
+    pos = w.get("/api/wilayah/kas").json()["posisi"]
+    assert pos["pinjaman"][0]["status"] == "menunggu" and pos["bagi_hasil"]["hutang_pinjaman"] == 0
+    # admin Pusat tidak bisa memproses; owner menolak wajib alasan, lalu menyetujui pengajuan baru
+    assert k.post(f"/api/kas-wilayah/pinjaman/{pid}/proses", json={"setujui": True}).status_code == 403
+    assert o.post(f"/api/kas-wilayah/pinjaman/{pid}/proses", json={"setujui": False}).status_code == 400
+    assert o.post(f"/api/kas-wilayah/pinjaman/{pid}/proses", json={"setujui": False, "catatan": "kas Pusat tipis"}).status_code == 200
+    assert w.get("/api/wilayah/kas").json()["posisi"]["pinjaman"][0]["catatan"] == "kas Pusat tipis"
+    pid2 = w.post("/api/wilayah/pinjaman", json={"jumlah": 300000, "alasan": "bayar bandwidth bulan ini"}).json()["id"]
+    assert o.post(f"/api/kas-wilayah/pinjaman/{pid2}/proses", json={"setujui": True}).status_code == 200
+    assert o.post(f"/api/kas-wilayah/pinjaman/{pid2}/proses", json={"setujui": True}).status_code == 409
+    pos = w.get("/api/wilayah/kas").json()["posisi"]
+    assert pos["bagi_hasil"]["hutang_pinjaman"] == 300000                 # dikembalikan mulai bulan depan
+    assert {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}[2]["pinjaman"][0]["status"] == "disetujui"
+    # pengaju bisa membatalkan pengajuan yang masih menunggu
+    pid3 = w.post("/api/wilayah/pinjaman", json={"jumlah": 1000, "alasan": "beli konektor"}).json()["id"]
+    assert w.post(f"/api/wilayah/pinjaman/{pid3}/batal").status_code == 200
+    assert o.post(f"/api/kas-wilayah/pinjaman/{pid3}/proses", json={"setujui": True}).status_code == 409
