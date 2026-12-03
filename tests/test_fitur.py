@@ -5150,3 +5150,51 @@ def test_pinjaman_wilayah(siap):
     pid3 = w.post("/api/wilayah/pinjaman", json={"jumlah": 1000, "alasan": "beli konektor"}).json()["id"]
     assert w.post(f"/api/wilayah/pinjaman/{pid3}/batal").status_code == 200
     assert o.post(f"/api/kas-wilayah/pinjaman/{pid3}/proses", json={"setujui": True}).status_code == 409
+
+
+def test_modal_wilayah_dan_aset_disusutkan(siap):
+    """Wilayah dimodali bersama (admin 33%, Pusat 67%): setoran admin masuk kas Pusat sebagai setoran modal (bukan
+    pendapatan, tidak ikut wajib setor wilayah), alokasi Pusat tanpa uang berpindah. Aset yang dibeli untuk wilayah
+    tidak memotong laba wilayah sekaligus, tapi lewat penyusutan per bulan; hak admin = porsi x nilai buku aset."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    main.CONFIG["BAGI_HASIL_MULAI"], main.CONFIG["BAGI_HASIL_ADMIN_PERSEN"] = per, 40
+    assert k.post("/api/lokasi", json={"nama": "Dempel"}).json()["kode"] == 2
+    o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    o.put("/api/lokasi/2/pj-kas", json={"username": "dewi"})
+    wil = lambda: {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}[2]
+    assert wil()["modal"] is None
+    assert o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "admin", "jumlah": 1, "tanggal": hari}).status_code == 400
+    assert k.put("/api/kas-wilayah/2/modal", json={"target": 3000000, "porsi_admin": 33}).status_code == 403
+    assert o.put("/api/kas-wilayah/2/modal", json={"target": 3000000, "porsi_admin": 100}).status_code == 400
+    assert o.put("/api/kas-wilayah/2/modal", json={"target": 3000000, "porsi_admin": 33}).status_code == 200
+    r0 = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    w0 = wil()
+    r = o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "admin", "jumlah": 990000, "tanggal": hari, "keterangan": "tunai"})
+    assert r.status_code == 200 and r.json()["nomor"]
+    assert o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "pusat", "jumlah": 500000, "tanggal": hari}).json()["nomor"] is None
+    r1 = o.get(f"/api/keuangan/ringkasan?periode={per}").json()
+    assert r1["saldo_akhir"] == r0["saldo_akhir"] + 990000 and r1["modal_masuk"] == r0["modal_masuk"] + 990000
+    assert r1["pendapatan"] == r0["pendapatan"]                                   # bukan pendapatan
+    md = wil()["modal"]
+    assert md["target_admin"] == 990000 and md["target_pusat"] == 2010000
+    assert md["setor_admin"] == 990000 and md["setor_pusat"] == 500000 and wil()["wajib_setor"] == w0["wajib_setor"]
+    # aset dibeli Pusat untuk Dempel (dari modal): 960rb, umur 48 bulan -> laba Dempel hanya terpotong 20rb/bulan
+    kat = {x["nama"]: x["id"] for x in o.get("/api/keuangan/kategori").json()["kategori"]}
+    aset_kat = next(v for n, v in kat.items() if n.startswith("Aset: perangkat jaringan"))
+    assert o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": aset_kat, "jumlah": 960000,
+                                                   "beban_lokasi": 2, "keterangan": "OLT mini Dempel"}).status_code == 200
+    b = wil()["bagi_hasil"]["bulan"][-1]
+    assert b["beban_pusat"] == 0 and b["penyusutan_aset"] == 20000 and b["beban_pusat_total"] == 20000
+    md = wil()["modal"]
+    assert md["aset_harga"] == 960000 and md["aset_nilai_buku"] == 940000 and md["hak_admin_aset"] == round(940000 * 0.33)
+    # admin wilayah melihat modalnya (lihat saja); batal setoran admin -> kas masuk ikut batal
+    from fastapi.testclient import TestClient
+    w = TestClient(main.app)
+    w.post("/api/login", json={"username": "dewi", "password": "wilayahpass1"})
+    assert w.get("/api/wilayah/kas").json()["posisi"]["modal"]["setor_admin"] == 990000
+    mid = next(x["id"] for x in md["riwayat"] if x["pihak"] == "admin")
+    assert o.post(f"/api/kas-wilayah/modal/{mid}/batal", json={"alasan": "salah jumlah"}).status_code == 200
+    assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["modal_masuk"] == r0["modal_masuk"]
+    assert wil()["modal"]["setor_admin"] == 0
