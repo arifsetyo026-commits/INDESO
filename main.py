@@ -8074,6 +8074,16 @@ def _skema_kas_wilayah(conn) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, lokasi INTEGER NOT NULL, jumlah INTEGER NOT NULL, alasan TEXT,
         diminta_oleh TEXT NOT NULL, diminta_pada TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'menunggu',
         tanggal_cair TEXT, diproses_oleh TEXT, diproses_pada TEXT, catatan TEXT)""")
+    # Modal wilayah: wilayah yang dimodali bersama (mis. admin W2 33%, Pusat 67%). pihak 'admin' = setoran uang admin
+    # wilayah (masuk kas Pusat sebagai setoran modal); 'pusat' = dana Pusat yang dialokasikan untuk wilayah itu.
+    conn.execute("""CREATE TABLE IF NOT EXISTS modal_wilayah (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, lokasi INTEGER NOT NULL, pihak TEXT NOT NULL, jumlah INTEGER NOT NULL,
+        tanggal TEXT NOT NULL, keterangan TEXT, transaksi_id INTEGER, dicatat_oleh TEXT NOT NULL, dicatat_pada TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'aktif', batal_alasan TEXT)""")
+    kol = [r[1] for r in conn.execute("PRAGMA table_info(lokasi)")]
+    for k, tipe in (("modal_target", "INTEGER"), ("modal_porsi_admin", "REAL")):
+        if k not in kol:
+            conn.execute(f"ALTER TABLE lokasi ADD COLUMN {k} {tipe}")
 
 
 def _siapkan_kas_wilayah(conn) -> str:
@@ -8118,13 +8128,18 @@ def _bh_angka(conn, lokasi: int, periode: str) -> dict:
     kas = {(r[0], r[1]): r[2] for r in conn.execute(
         "SELECT t.jenis, COALESCE(k.pengaruh_laba, 1), COALESCE(SUM(t.jumlah), 0) FROM transaksi t "
         "LEFT JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.status = 'aktif' AND t.lokasi = ? AND t.tanggal >= ? "
-        "AND t.tanggal < ? GROUP BY 1, 2", (lokasi, a, b))}
+        "AND t.tanggal < ? AND COALESCE(k.umur_bulan, 0) = 0 GROUP BY 1, 2", (lokasi, a, b))}
     komisi = conn.execute("SELECT COALESCE(SUM(jumlah), 0) FROM transaksi WHERE status = 'aktif' AND jenis = 'keluar' "
                           "AND lokasi IS NULL AND insentif_periode IS NOT NULL AND COALESCE(insentif_lokasi, 1) = ? "
                           "AND tanggal >= ? AND tanggal < ?", (lokasi, a, b)).fetchone()[0]
-    beban_pusat = conn.execute("SELECT COALESCE(SUM(jumlah), 0) FROM transaksi WHERE status = 'aktif' AND jenis = 'keluar' "
-                               "AND lokasi IS NULL AND insentif_periode IS NULL AND beban_lokasi = ? AND tanggal >= ? "
-                               "AND tanggal < ?", (lokasi, a, b)).fetchone()[0]
+    beban_pusat = conn.execute("SELECT COALESCE(SUM(t.jumlah), 0) FROM transaksi t LEFT JOIN kategori_kas k ON k.id = t.kategori_id "
+                               "WHERE t.status = 'aktif' AND t.jenis = 'keluar' AND t.lokasi IS NULL AND t.insentif_periode IS NULL "
+                               "AND t.beban_lokasi = ? AND t.tanggal >= ? AND t.tanggal < ? AND COALESCE(k.umur_bulan, 0) = 0",
+                               (lokasi, a, b)).fetchone()[0]
+    # Aset wilayah (dibeli dari kas wilayah atau dari Pusat lalu dibebankan ke wilayah, mis. dari modal bersama): tidak
+    # memotong laba sekaligus, tapi lewat penyusutan per bulan sesuai umur manfaat kategorinya.
+    bln = _bulan_ke(a)
+    susut = sum(_susut_aset(x, bln, bln + 1) for x in _aset_wilayah(conn, lokasi, b))
     material = 0
     try:
         material = round(conn.execute(
@@ -8138,7 +8153,17 @@ def _bh_angka(conn, lokasi: int, periode: str) -> dict:
                         "AND tanggal_cair >= ? AND tanggal_cair < ?", (lokasi, a, b)).fetchone()[0]
     return {"pendapatan": tagihan + kas.get(("masuk", 1), 0), "pendapatan_tagihan": tagihan,
             "pendapatan_lain": kas.get(("masuk", 1), 0), "beban_kas_wilayah": kas.get(("keluar", 1), 0),
-            "komisi_mitra": komisi, "material": material, "beban_pusat": beban_pusat, "pinjaman_cair": cair}
+            "komisi_mitra": komisi, "material": material, "beban_pusat": beban_pusat, "penyusutan_aset": susut,
+            "pinjaman_cair": cair}
+
+
+def _aset_wilayah(conn, lokasi: int, sebelum: str = "9999-12-31") -> list[dict]:
+    """Aset tetap milik wilayah: dibeli dari kas wilayah, atau dari kas Pusat lalu 'dibebankan ke wilayah' itu."""
+    return [dict(r) for r in conn.execute(
+        "SELECT t.id, t.tanggal, t.jumlah AS harga, k.nama AS kategori, k.umur_bulan, t.keterangan FROM transaksi t "
+        "JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.status = 'aktif' AND t.jenis = 'keluar' AND k.umur_bulan > 0 "
+        "AND (t.lokasi = ? OR (t.lokasi IS NULL AND t.beban_lokasi = ?)) AND t.tanggal < ? ORDER BY t.tanggal",
+        (lokasi, lokasi, sebelum))]
 
 
 def _bagi_hasil_wilayah(conn, lokasi: int) -> dict:
@@ -8153,7 +8178,7 @@ def _bagi_hasil_wilayah(conn, lokasi: int) -> dict:
     bulan, per = [], mulai
     while per <= sekarang:
         x = _bh_angka(conn, lokasi, per)
-        beban_pusat_total = x["komisi_mitra"] + x["material"] + x["beban_pusat"]
+        beban_pusat_total = x["komisi_mitra"] + x["material"] + x["beban_pusat"] + x["penyusutan_aset"]
         kas_operasional = x["pendapatan"] - x["beban_kas_wilayah"]
         laba_operasional = kas_operasional - beban_pusat_total
         kembali = min(hutang, max(0, laba_operasional))
@@ -8197,7 +8222,8 @@ def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
             "menunggu": {"n": setor.get("menunggu", (0, 0))[0], "jumlah": setor.get("menunggu", (0, 0))[1]},
             "tanpa_bukti": setor.get("tanpa_bukti", (0, 0))[0], "diterima_total": diterima,
             "bagian_admin_ditahan": ditahan, "bagi_hasil": bh,
-            "pinjaman": _daftar_pinjaman(conn, lokasi, limit=10) if pj else []}
+            "pinjaman": _daftar_pinjaman(conn, lokasi, limit=10) if pj else [],
+            "modal": _modal_wilayah(conn, lokasi)}
 
 
 def _daftar_setoran(conn, lokasi: Optional[int] = None, limit: int = 30) -> list[dict]:
@@ -8268,6 +8294,129 @@ def kas_wilayah(request: Request):
                    for l in conn.execute("SELECT kode, nama FROM lokasi ORDER BY kode").fetchall()]
         setoran = _daftar_setoran(conn, limit=60)
     return {"peran": request.state.peran, "mulai": mulai, "wilayah": wilayah, "setoran": setoran}
+
+
+# --- Modal wilayah (dimodali bersama: mis. admin W2 33%, Pusat 67%) ---
+# Laba tetap dibagi menurut bagi hasil (40/60); porsi modal menentukan hak atas NILAI wilayah bila dijual/berhenti.
+# Barang yang dibeli dari modal dicatat sebagai aset wilayah (kategori aset, kas wilayah atau "dibebankan ke wilayah")
+# dan disusutkan per bulan.
+
+def _modal_wilayah(conn, lokasi: int) -> Optional[dict]:
+    _skema_kas_wilayah(conn)
+    l = conn.execute("SELECT modal_target, modal_porsi_admin FROM lokasi WHERE kode = ?", (lokasi,)).fetchone()
+    daftar = [dict(r) for r in conn.execute("SELECT * FROM modal_wilayah WHERE lokasi = ? ORDER BY tanggal DESC, id DESC",
+                                            (lokasi,))]
+    if not l or (not l["modal_target"] and not daftar):
+        return None
+    aktif = [x for x in daftar if x["status"] == "aktif"]
+    setor = {p: sum(x["jumlah"] for x in aktif if x["pihak"] == p) for p in ("admin", "pusat")}
+    target, porsi = l["modal_target"] or 0, l["modal_porsi_admin"] or 0
+    akhir = _batas_periode(datetime.now().strftime("%Y-%m"))[1]      # per akhir bulan ini (sama dengan neraca)
+    aset = []
+    for a in _aset_wilayah(conn, lokasi, akhir):
+        akum = _susut_aset(a, 0, _bulan_ke(akhir))
+        aset.append({**a, "akumulasi": akum, "nilai_buku": a["harga"] - akum})
+    nilai_buku = sum(a["nilai_buku"] for a in aset)
+    return {"target": target, "porsi_admin": porsi, "porsi_pusat": round(100 - porsi, 2) if porsi else None,
+            "target_admin": round(target * porsi / 100), "target_pusat": target - round(target * porsi / 100),
+            "setor_admin": setor["admin"], "setor_pusat": setor["pusat"], "terkumpul": setor["admin"] + setor["pusat"],
+            "aset": aset, "aset_harga": sum(a["harga"] for a in aset), "aset_nilai_buku": nilai_buku,
+            "hak_admin_aset": round(nilai_buku * porsi / 100), "riwayat": daftar[:20]}
+
+
+class AturModalIn(BaseModel):
+    target: int
+    porsi_admin: float
+
+
+@app.put("/api/kas-wilayah/{lokasi}/modal")
+def kas_wilayah_atur_modal(lokasi: int, d: AturModalIn, request: Request):
+    _wajib_owner(request, "Hanya owner yang bisa mengatur modal wilayah.")
+    if not 0 <= d.target <= 10_000_000_000 or not 0 < d.porsi_admin < 100:
+        raise HTTPException(status_code=400, detail="Isi total modal dan porsi admin wilayah (1–99%).")
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        if lokasi == 1 or not conn.execute("SELECT 1 FROM lokasi WHERE kode = ?", (lokasi,)).fetchone():
+            raise HTTPException(status_code=400, detail="Modal bersama hanya untuk wilayah (bukan Pusat).")
+        conn.execute("UPDATE lokasi SET modal_target = ?, modal_porsi_admin = ? WHERE kode = ?",
+                     (d.target, round(d.porsi_admin, 2), lokasi))
+        conn.commit()
+    catat_aktivitas(_oleh(request), "modal_wilayah", f"Lokasi {lokasi}: total modal {_rp(d.target)}, porsi admin "
+                    f"{d.porsi_admin:g}% / Pusat {100 - d.porsi_admin:g}%")
+    return {"ok": True}
+
+
+class SetorModalIn(BaseModel):
+    pihak: str                  # admin | pusat
+    jumlah: int
+    tanggal: str
+    keterangan: Optional[str] = None
+
+
+@app.post("/api/kas-wilayah/{lokasi}/modal/setor")
+def kas_wilayah_setor_modal(lokasi: int, d: SetorModalIn, request: Request):
+    """admin: uang modal dari admin wilayah yang dipegang Pusat → kas Pusat sebagai 'Setoran modal' (bukan pendapatan,
+    bukan kas wilayah, jadi tidak ikut wajib setor). pusat: alokasi dana Pusat untuk wilayah (tidak ada uang berpindah)."""
+    _wajib_owner(request, "Hanya owner yang bisa mencatat modal wilayah.")
+    if d.pihak not in ("admin", "pusat"):
+        raise HTTPException(status_code=400, detail="Pihak harus admin atau pusat.")
+    if not 0 < d.jumlah <= 10_000_000_000:
+        raise HTTPException(status_code=400, detail="Jumlah modal tidak valid.")
+    _cek_tanggal_lalu(d.tanggal)
+    oleh, ket = _oleh(request), (d.keterangan or "").strip()[:200] or None
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        l = conn.execute("SELECT nama, modal_target, pj_kas FROM lokasi WHERE kode = ?", (lokasi,)).fetchone()
+        if not l or lokasi == 1 or not l["modal_target"]:
+            raise HTTPException(status_code=400, detail="Atur dulu total modal & porsi wilayah ini.")
+        tid = nomor = None
+        if d.pihak == "admin":
+            _wajib_buku_terbuka(conn, d.tanggal)
+            kid = conn.execute("SELECT id FROM kategori_kas WHERE nama = 'Setoran modal' AND jenis = 'masuk'").fetchone()
+            kid = kid[0] if kid else conn.execute("INSERT INTO kategori_kas (nama, jenis, pengaruh_laba) "
+                                                  "VALUES ('Setoran modal', 'masuk', 0)").lastrowid
+            tid = conn.execute(
+                "INSERT INTO transaksi (tanggal, jenis, kategori_id, jumlah, metode, keterangan, dicatat_oleh, dicatat_pada) "
+                "VALUES (?, 'masuk', ?, ?, 'tunai', ?, ?, ?)",
+                (d.tanggal, kid, d.jumlah, f"Modal {l['nama']} dari admin wilayah {l['pj_kas'] or ''}".strip()
+                 + (f" · {ket}" if ket else ""), oleh, _sekarang_str())).lastrowid
+            nomor = _beri_nomor(conn, tid)
+        mid = conn.execute("INSERT INTO modal_wilayah (lokasi, pihak, jumlah, tanggal, keterangan, transaksi_id, dicatat_oleh, "
+                           "dicatat_pada) VALUES (?,?,?,?,?,?,?,?)",
+                           (lokasi, d.pihak, d.jumlah, d.tanggal, ket, tid, oleh, _sekarang_str())).lastrowid
+        conn.commit()
+    catat_aktivitas(oleh, "modal_wilayah", f"#MD{mid} {l['nama']}: modal {d.pihak} {_rp(d.jumlah)}"
+                    + (f" (kas masuk {nomor})" if nomor else " (alokasi dana Pusat)") + (f" · {ket}" if ket else ""))
+    return {"ok": True, "id": mid, "nomor": nomor}
+
+
+class BatalModalIn(BaseModel):
+    alasan: str
+
+
+@app.post("/api/kas-wilayah/modal/{mid}/batal")
+def kas_wilayah_batal_modal(mid: int, d: BatalModalIn, request: Request):
+    _wajib_owner(request, "Hanya owner yang bisa membatalkan catatan modal.")
+    alasan = d.alasan.strip()
+    if len(alasan) < 3:
+        raise HTTPException(status_code=400, detail="Tuliskan alasan pembatalan.")
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        m = conn.execute("SELECT * FROM modal_wilayah WHERE id = ?", (mid,)).fetchone()
+        if not m or m["status"] != "aktif":
+            raise HTTPException(status_code=404, detail="Catatan modal tidak ditemukan atau sudah dibatalkan.")
+        if m["transaksi_id"]:
+            t = conn.execute("SELECT tanggal, status FROM transaksi WHERE id = ?", (m["transaksi_id"],)).fetchone()
+            if t and t["status"] == "aktif":
+                _wajib_buku_terbuka(conn, t["tanggal"])
+                conn.execute("UPDATE transaksi SET status='batal', batal_oleh=?, batal_pada=?, batal_alasan=? WHERE id=?",
+                             (_oleh(request), _sekarang_str(), f"Modal #MD{mid} dibatalkan: {alasan[:150]}", m["transaksi_id"]))
+        conn.execute("UPDATE modal_wilayah SET status = 'batal', batal_alasan = ? WHERE id = ?", (alasan[:200], mid))
+        conn.commit()
+    catat_aktivitas(_oleh(request), "modal_wilayah", f"#MD{mid} lokasi {m['lokasi']} {_rp(m['jumlah'])} dibatalkan: {alasan[:120]}")
+    return {"ok": True}
 
 
 class KasMulaiIn(BaseModel):

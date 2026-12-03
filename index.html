@@ -3458,6 +3458,39 @@ function htmlPinjamanKu(w,owner){
  return '<div style="margin-top:8px"><b style="font-size:var(--fs-sm)">Pinjaman ke Pusat</b>'+pj.map(p=>`<div class="blRow" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><div><div class="plName">#PJ${p.id} · ${rp(p.jumlah)}</div><div class="plSub">Diajukan ${esc(tglPendek(p.diminta_pada.slice(0,10)))} oleh ${esc(p.diminta_oleh)} · ${esc(p.alasan||'')}${p.tanggal_cair?' · cair '+esc(tglPendek(p.tanggal_cair)):''}${p.catatan?' · '+esc(p.catatan):''}</div></div><div>${PJ_CHIP[p.status]||''}</div></div>`
   +(owner&&p.status==='menunggu'?`<div class="kuBayarForm" style="grid-template-columns:minmax(0,1fr) auto auto"><div><small>Tanggal uang diberikan</small><input type="date" id="pjTgl${p.id}" value="${hari}" max="${hari}"></div><div><button class="btnS go" onclick="prosesPinjaman(${p.id},true,${p.jumlah})">Setujui &amp; cairkan</button></div><div><button class="btnS" style="color:#b42318" onclick="prosesPinjaman(${p.id},false)">Tolak</button></div></div><div class="plSub">Dikembalikan otomatis dari laba wilayah mulai bulan berikutnya, sebelum laba dibagi.</div>`:'')+'</div>').join('')+'</div>';
 }
+// Modal wilayah (dimodali bersama): porsi admin wilayah & Pusat, setoran, aset wilayah & hak admin atas nilainya.
+function htmlModalKu(w,owner){
+ if(w.lokasi===1) return ''; const md=w.modal, hari=new Date().toLocaleDateString('sv-SE');
+ if(!md) return owner&&w.admin_wilayah?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Modal bersama wilayah</summary><div class="plSub">Bila wilayah ini dimodali bersama admin wilayah, atur total modal & porsinya.</div><div class="kuBayarForm" style="grid-template-columns:repeat(2,minmax(0,1fr)) auto"><div><small>Total modal (Rp)</small><input id="mdT${w.lokasi}" inputmode="numeric" oninput="formatJumlah(this)" placeholder="3.000.000"></div><div><small>Porsi admin wilayah (%)</small><input id="mdP${w.lokasi}" inputmode="decimal" placeholder="33"></div><div><button class="btnS go" onclick="aturModal(${w.lokasi})">Simpan</button></div></div></details>`:'';
+ const bar=(n,t)=>`<div style="background:#eef3ef;border-radius:99px;height:7px;margin-top:3px"><div style="width:${t?Math.min(100,Math.round(n*100/t)):0}%;background:#067d40;height:7px;border-radius:99px"></div></div>`;
+ const pihak={admin:'Admin wilayah',pusat:'Pusat'};
+ return `<details style="margin-top:8px" open><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Modal bersama: ${rp(md.terkumpul)} dari ${rp(md.target)} · admin ${String(md.porsi_admin).replace('.',',')}% / Pusat ${String(md.porsi_pusat).replace('.',',')}%</summary>
+  <div class="blSum" style="margin-top:6px"><div class="blBox"><small>Admin wilayah (${String(md.porsi_admin).replace('.',',')}%)</small><b>${rp(md.setor_admin)}</b><small>dari ${rp(md.target_admin)}</small>${bar(md.setor_admin,md.target_admin)}</div>
+  <div class="blBox"><small>Pusat (${String(md.porsi_pusat).replace('.',',')}%)</small><b>${rp(md.setor_pusat)}</b><small>dari ${rp(md.target_pusat)}</small>${bar(md.setor_pusat,md.target_pusat)}</div>
+  <div class="blBox"><small>Aset wilayah (nilai buku)</small><b>${rp(md.aset_nilai_buku)}</b><small>hak admin ${rp(md.hak_admin_aset)}</small></div></div>
+  ${md.aset.length?'<div class="plSub" style="margin-top:4px">Aset: '+md.aset.map(a=>esc(a.keterangan||a.kategori)+' '+rp(a.harga)+' (sisa '+rp(a.nilai_buku)+')').join(' · ')+'</div>':''}
+  <div class="plSub" style="margin-top:4px">Laba tetap dibagi ${w.bagi_hasil?w.bagi_hasil.persen_admin+'/'+w.bagi_hasil.persen_pusat:'sesuai bagi hasil'}; porsi modal menentukan hak atas nilai wilayah bila dijual/berhenti. Beli aset untuk wilayah ini lewat + Pencatatan Transaksi → kategori Aset → "Dibebankan ke wilayah": disusutkan per bulan.</div>
+  ${owner?`<div class="kuBayarForm" style="grid-template-columns:repeat(3,minmax(0,1fr)) auto"><div><small>Dari</small><select id="mdPh${w.lokasi}"><option value="admin">Admin wilayah (uang masuk kas Pusat)</option><option value="pusat">Pusat (alokasi dana)</option></select></div><div><small>Jumlah (Rp)</small><input id="mdJ${w.lokasi}" inputmode="numeric" oninput="formatJumlah(this)"></div><div><small>Tanggal</small><input type="date" id="mdTg${w.lokasi}" value="${hari}" max="${hari}"></div><div><button class="btnS go" onclick="setorModal(${w.lokasi})">Catat modal</button></div></div>`:''}
+  ${md.riwayat.map(x=>`<div class="plSub" style="${x.status!=='aktif'?'text-decoration:line-through;opacity:.6':''}">#MD${x.id} · ${esc(tglPendek(x.tanggal))} · ${pihak[x.pihak]||x.pihak} ${rp(x.jumlah)}${x.keterangan?' · '+esc(x.keterangan):''}${x.status!=='aktif'?' · dibatalkan: '+esc(x.batal_alasan||''):''}${owner&&x.status==='aktif'?` <a href="#" onclick="batalModal(${x.id});return false">batalkan</a>`:''}</div>`).join('')}</details>`;
+}
+async function aturModal(l){
+ const body={target:Number($('mdT'+l).value.replace(/\D/g,'')),porsi_admin:parseFloat(String($('mdP'+l).value).replace(',','.'))};
+ if(!(body.target>0)||!(body.porsi_admin>0&&body.porsi_admin<100)){ kuPesan('Isi total modal dan porsi admin (1–99%).'); return; }
+ try{ await jsonAtauError(await fetch('/api/kas-wilayah/'+l+'/modal',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})); kuPesan('Modal wilayah diatur.',true); muatKasWilayah(); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
+async function setorModal(l){
+ const body={pihak:$('mdPh'+l).value,jumlah:Number($('mdJ'+l).value.replace(/\D/g,'')),tanggal:$('mdTg'+l).value};
+ if(!(body.jumlah>0)){ kuPesan('Isi jumlah modal.'); return; }
+ if(!confirm(body.pihak==='admin'?'Catat modal dari admin wilayah '+rp(body.jumlah)+'? Uangnya masuk kas Pusat sebagai setoran modal (bukan pendapatan).':'Catat alokasi dana Pusat '+rp(body.jumlah)+' untuk wilayah ini? Tidak ada uang yang berpindah.')) return;
+ try{ const d=await jsonAtauError(await fetch('/api/kas-wilayah/'+l+'/modal/setor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})); kuPesan('Modal tercatat'+(d.nomor?' (kas masuk '+d.nomor+')':'')+'.',true); muatKasWilayah(); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
+async function batalModal(id){
+ const alasan=prompt('Batalkan catatan modal #MD'+id+'? Tuliskan alasannya:'); if(alasan==null) return;
+ try{ await jsonAtauError(await fetch('/api/kas-wilayah/modal/'+id+'/batal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alasan})})); kuPesan('Catatan modal dibatalkan.',true); muatKasWilayah(); }
+ catch(e){ kuPesan('Gagal: '+e.message); }
+}
 async function prosesPinjaman(id,setujui,jumlah){
  const body={setujui};
  if(setujui){ body.tanggal_cair=$('pjTgl'+id).value; if(!confirm('Setujui pinjaman #PJ'+id+' '+rp(jumlah)+' dan berikan uangnya ke wilayah pada '+tglPendek(body.tanggal_cair)+'?')) return; }
@@ -3474,7 +3507,7 @@ async function muatKasWilayah(){
    <div class="blBox"><small>Wajib setor</small><b style="color:${w.wajib_setor?'#b45309':'#0b7a3b'}">${rp(w.wajib_setor)}</b><small>${w.tutup_terakhir?'s/d buku '+esc(namaPeriode(w.tutup_terakhir)):'belum ada buku ditutup'}</small></div>
    <div class="blBox"><small>Menunggu diperiksa</small><b>${rp(w.menunggu.jumlah)}</b><small>${w.menunggu.n} setoran</small></div></div>
    ${w.bagi_hasil?`<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Bagi hasil ${w.bagi_hasil.persen_admin}/${w.bagi_hasil.persen_pusat}${w.bagian_admin_ditahan?' · admin menahan '+rp(w.bagian_admin_ditahan):''}${w.bagi_hasil.hutang_pinjaman?' · sisa pinjaman '+rp(w.bagi_hasil.hutang_pinjaman):''}</summary>${htmlBagiHasil(w.bagi_hasil,rp,namaPeriode)}</details>`:''}
-   ${htmlPinjamanKu(w,owner)}</div>`).join('');
+   ${htmlModalKu(w,owner)}${htmlPinjamanKu(w,owner)}</div>`).join('');
   $('kasForm').innerHTML=!d.wilayah.some(w=>w.admin_wilayah)?'<div class="plSub">Belum ada wilayah dengan admin wilayah (pemegang kas). Tunjuk di Pelanggan → Lokasi; wilayah tanpa admin dianggap dipegang Pusat.</div>':`<label>Catat setoran ke Pusat</label><div class="kuBayarForm" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div><small>Wilayah</small><select id="ksLok" onchange="isiJumlahSetor()">${d.wilayah.filter(w=>w.admin_wilayah).map(w=>`<option value="${w.lokasi}">${esc(w.nama)} (admin ${esc(w.admin_wilayah)})</option>`).join('')}</select></div>
    <div><small>Jumlah (Rp)</small><input id="ksJml" inputmode="numeric"></div>
