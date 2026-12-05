@@ -122,3 +122,17 @@ label{display:block;font-size:12px;font-weight:800;color:#4b6355;margin:0 0 6px}
 .bawah a{color:#fff;font-weight:800;text-decoration:none}
 .bawah .slogan{display:block;margin-top:6px;color:rgba(255,255,255,.6);font-size:11px;letter-spacing:.04em}
 .catatan{font-size:12px;color:var(--redup);text-align:center;margin:12px 0 0}
+
+/* ===== Material You (MD3) — warna dari benih hijau INDESO ===== */
+body{background:#f6fbf3;color:#171d18}
+.kartu{border-radius:28px;box-shadow:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);padding:26px 24px}
+.tanda{background:#9df5b4;color:#00210d;border-radius:16px}
+h1{font-weight:500;font-size:22px}
+label{color:#414941;font-weight:600}
+.kolom{border:1px solid #717970;border-radius:8px;padding:14px}
+.kolom:focus{outline:2px solid #006d3a;outline-offset:-1px;border-color:#006d3a;box-shadow:none}
+.tombol{border-radius:20px!important;font-weight:600}
+.tombol:not(.keluar){background:#006d3a!important;color:#fff!important;border:0!important}
+.tombol.keluar{background:#ffdad6;color:#410002;border:0}
+a{color:#006d3a}
+.bawah,.bawah a,.bawah .slogan{color:#414941!important}

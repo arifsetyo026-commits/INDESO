@@ -1,4 +1,4 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#004f29"><title>Internet Desa — Admin wilayah</title><style>
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f0f5ed"><title>Internet Desa — Admin wilayah</title><style>
 @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2) format('woff2')}
 /* Sama dengan dashboard Pusat (index.html): token warna, ukuran huruf, kartu, tombol, menu bawah. */
 :root{--fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:18px;--fs-2xl:22px;--fs-3xl:28px;--font:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;--g950:#003a20;--g900:#004a27;--g800:#006b37;--g700:#07813f;--lime:#75dc2e;--bg:#eef4ef;--ink:#163528;--muted:#6e8177;--line:#dce8df;--red:#b42318;--amber:#8a5a00;--shadow:0 5px 18px rgba(0,55,28,.09)}
@@ -75,6 +75,51 @@ th{font-size:var(--fs-2xs);color:var(--muted);text-transform:uppercase;letter-sp
 @media(max-width:760px){.brandmark{width:34px;height:34px;border-radius:10px;font-size:var(--fs-sm)}.brandTxt b{font-size:var(--fs-md)}
  .topBtn .t{display:none}.statusIcon{width:48px;height:48px}.main{padding-top:12px}input,select,textarea{font-size:16px!important}}
 @media(max-width:420px){.khSum{grid-template-columns:1fr 1fr}.khSum .blBox:first-child{grid-column:1/-1}}
+
+/* ===== Material You (Material Design 3), warna dari benih hijau INDESO #067d40 ===== */
+:root{--md-primary:#006d3a;--md-on-primary:#fff;--md-primary-container:#9df5b4;--md-on-primary-container:#00210d;
+--md-secondary:#4f6352;--md-secondary-container:#d1e8d3;--md-on-secondary-container:#0c1f12;
+--md-tertiary:#3a656f;--md-tertiary-container:#bdeaf6;--md-on-tertiary-container:#001f26;
+--md-error:#ba1a1a;--md-error-container:#ffdad6;--md-on-error-container:#410002;
+--md-surface:#f6fbf3;--md-surface-dim:#d6dbd4;--md-c-lowest:#ffffff;--md-c-low:#f0f5ed;--md-c:#eaefe8;--md-c-high:#e4eae2;--md-c-highest:#dfe4dc;
+--md-on-surface:#171d18;--md-on-surface-variant:#414941;--md-outline:#717970;--md-outline-variant:#c1c9be;
+--md-e1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);--md-e2:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);
+--md-e3:0 4px 8px 3px rgba(0,0,0,.15),0 1px 3px rgba(0,0,0,.3);
+--bg:var(--md-surface);--ink:var(--md-on-surface);--muted:var(--md-on-surface-variant);--line:var(--md-outline-variant);--shadow:var(--md-e1)}
+html,body{background:var(--md-surface);color:var(--md-on-surface);letter-spacing:.01em}
+::selection{background:var(--md-primary-container)}
+input,select,textarea{border-radius:8px!important;border:1px solid var(--md-outline)!important;background:var(--md-c-lowest);color:var(--md-on-surface)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--md-primary)!important;outline-offset:-1px;border-color:var(--md-primary)!important;box-shadow:none!important}
+input[type=checkbox],input[type=radio]{accent-color:var(--md-primary);border:0!important}
+/* --- Halaman admin wilayah --- */
+.brand{background:var(--md-c-low)!important;color:var(--md-on-surface)}
+.brandmark{background:var(--md-primary-container);color:var(--md-on-primary-container);border-radius:16px}
+.brandTxt small{color:var(--md-on-surface-variant)}
+.topBtn{border:0;background:var(--md-secondary-container);color:var(--md-on-secondary-container);border-radius:20px;font-weight:600;padding:8px 14px}
+.statusBanner{background:var(--md-primary);border-radius:28px;box-shadow:none;padding:20px}
+.statusIcon{background:var(--md-primary-container);color:var(--md-on-primary-container);box-shadow:none}
+.kpi{border:0;background:rgba(255,255,255,.12);border-radius:16px}
+.kpiIcon{background:rgba(255,255,255,.16)}
+.card{background:var(--md-c-lowest);border:0;border-radius:24px;box-shadow:var(--md-e1)}
+.cardHead{border-bottom:0;padding:10px 20px}.cardTitle{font-weight:600;font-size:var(--fs-lg)}
+.cardBody{padding:8px 20px 18px}
+.titleIcon{background:var(--md-primary-container);color:var(--md-on-primary-container)}
+.blFilters button{border:1px solid var(--md-outline);background:transparent;color:var(--md-on-surface-variant);border-radius:8px;font-weight:600;padding:7px 14px}
+.blFilters button.on{background:var(--md-secondary-container);border-color:var(--md-secondary-container);color:var(--md-on-secondary-container)}
+.blFilters button.on::before{content:"✓ ";font-weight:800}
+.blRow{border-bottom:1px solid var(--md-outline-variant)}
+.chip{border-radius:8px;font-weight:600}
+.chip.ok{background:var(--md-primary-container);color:var(--md-on-primary-container)}
+.chip.bad{background:var(--md-error-container);color:var(--md-on-error-container)}
+.chip.info{background:var(--md-tertiary-container);color:var(--md-on-tertiary-container)}
+.btnS{background:var(--md-secondary-container);color:var(--md-on-secondary-container);border:0;border-radius:20px;font-weight:600;padding:8px 16px}
+.btnS.go,.plSave{background:var(--md-primary)!important;color:var(--md-on-primary)!important;border:0!important;border-radius:20px!important;font-weight:600}
+.blBox{border:0;background:var(--md-c-low);border-radius:16px}
+.botNav{background:var(--md-c)!important;border-top:0!important;box-shadow:none!important;padding-top:12px!important}
+.botNav button{color:var(--md-on-surface-variant)!important;font-weight:600}
+.botNav button span{display:grid;place-items:center;width:64px;height:32px;border-radius:16px}
+.botNav button.on span,.botNav button.aktif span{background:var(--md-secondary-container);color:var(--md-on-secondary-container)}
+.botNav button.on,.botNav button.aktif{color:var(--md-on-surface)!important;background:none!important;box-shadow:none!important}
 </style></head><body>
 <div class="hero"><img src="/static/banner.jpg" alt="Internet Desa — banner" width="1519" height="300"><div class="heroJam" id="heroJam" aria-label="Jam sekarang"><b>--:--</b><small>&nbsp;</small></div></div>
 
