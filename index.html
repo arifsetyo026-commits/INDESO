@@ -249,6 +249,26 @@ td,th{border-color:var(--md-outline-variant)!important}
 .blBox small{color:var(--md-on-surface-variant)}
 .plRow{border-bottom:1px solid var(--md-outline-variant);border-radius:0}.plRow:hover{background:rgba(23,29,24,.05)}
 .kuBayarForm{background:var(--md-c);border-radius:16px}
+
+/* ===== Gerak Material You: state layer, ripple, tekan, dialog, konten masuk ===== */
+:root{--md-ease:cubic-bezier(.2,0,0,1);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
+button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.filters button,.blFilters button,.chip,.card,.connection,.kuPanel,.blBox,.plRow,.row,.blRow,input,select,textarea,.ib,.nb,.lapor,.stat button,.tombol,.kolom{
+ transition:background-color .2s var(--md-ease),color .2s var(--md-ease),border-color .2s var(--md-ease),box-shadow .25s var(--md-ease),transform .15s var(--md-ease),outline-color .2s var(--md-ease)}
+button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:active,.tombol:active,.filters button:active,.blFilters button:active,.botNav button:active,.ib:active,.nb:active,.lapor:active{transform:scale(.96)}
+.connection:active,.plRow:active,.stat button:active{transform:scale(.985)}
+.rpl-w{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:0}
+.rpl{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:scale(0);animation:rpl .55s var(--md-ease) forwards;pointer-events:none}
+@keyframes rpl{to{transform:scale(1);opacity:0}}
+@keyframes m3Fade{from{opacity:0}to{opacity:1}}
+@keyframes m3Dialog{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes m3DialogKeluar{to{opacity:0;transform:translateY(8px) scale(.97)}}
+@keyframes m3Masuk{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.overlay.show{animation:m3Fade .2s var(--md-ease)}
+.overlay.show .modal{animation:m3Dialog .32s var(--md-ease-in)}
+.overlay.tutup{animation:m3Fade .16s var(--md-ease-out) reverse forwards}
+.overlay.tutup .modal{animation:m3DialogKeluar .16s var(--md-ease-out) forwards}
+.m3-masuk{animation:m3Masuk .28s var(--md-ease-in) both}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rpl-w{display:none}}
 </style><script src="/static/qrcode.js"></script></head><body>
 <div class="hero"><img src="/static/banner.jpg" alt="Internet Desa — banner" width="1519" height="300"><div class="heroJam" id="heroJam" aria-label="Jam sekarang"><b>--:--</b><small>&nbsp;</small></div></div>
 <div class="shell">
@@ -878,12 +898,12 @@ async function buatTagihan(){
 function openCustomers(){ $('customerModal').classList.add('show'); $('customerSearch').focus(); searchCustomers();
  // Daftar pelanggan untuk pencarian diagnosa (termasuk yang ONU-nya belum terpetakan).
  if(!dg.pelanggan) fetch('/api/data-pelanggan').then(r=>r.json()).then(x=>{ dg.pelanggan=(x.pelanggan||[]).filter(p=>p.status!=='berhenti'); searchCustomers(); }).catch(()=>{}); }
-function closeModal(id){$(id).classList.remove('show')}
+function closeModal(id){ if(window.m3Tutup) m3Tutup($(id)); else $(id).classList.remove('show'); }
 // Tutup lewat area gelap hanya bila sentuhan DIMULAI dan DIAKHIRI di area gelap. Sebelumnya
 // menggeser/menyeleksi teks di dalam jendela lalu melepas jari di luar ikut menutup jendela.
 let _tekanDiOverlay=null;
 window.addEventListener('pointerdown',e=>{_tekanDiOverlay=e.target.classList&&e.target.classList.contains('overlay')?e.target:null},true);
-window.addEventListener('click',e=>{if(e.target.classList.contains('overlay')&&_tekanDiOverlay===e.target)e.target.classList.remove('show'); _tekanDiOverlay=null});
+window.addEventListener('click',e=>{if(e.target.classList.contains('overlay')&&_tekanDiOverlay===e.target)closeModal(e.target.id); _tekanDiOverlay=null});
 // Ingat jendela yang sedang terbuka, supaya kalau browser memuat ulang halaman (mis. HP
 // kehabisan memori saat membuka kamera untuk foto nota) jendelanya dibuka lagi.
 const _PEMBUKA={customerModal:()=>openCustomers(),pelangganModal:()=>openPelanggan(),billingModal:()=>openBilling(),kesehatanModal:()=>openKesehatan(),upstreamModal:()=>openUpstream(),
@@ -3972,5 +3992,43 @@ setInterval(()=>{ let n=0; for(const id of ['alertBadge','tiketBadge','onuBaruBa
  const t=()=>{ const d=new Date(); el.firstChild.textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   el.lastChild.textContent=H[d.getDay()]+', '+d.getDate()+' '+B[d.getMonth()]+' '+d.getFullYear(); };
  t(); setInterval(t,1000); })();
+</script>
+<script>
+// ===== Gerak Material You: ripple di titik sentuh, konten yang muncul karena klik masuk dengan halus, dialog keluar =====
+(function(){
+ const hemat=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const SASARAN='button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.plRow,.connection,.row .info,.blRow[onclick],.stat button,.ib,.nb,.lapor,.tombol,a.btnS';
+ let klikTerakhir=0;
+ document.addEventListener('pointerdown',e=>{
+  klikTerakhir=Date.now(); if(hemat) return;
+  const el=e.target.closest&&e.target.closest(SASARAN); if(!el||el.disabled) return;
+  const cs=getComputedStyle(el); if(cs.position==='static') el.style.position='relative';
+  const r=el.getBoundingClientRect(), d=Math.max(r.width,r.height)*2.2;
+  const w=document.createElement('span'); w.className='rpl-w';
+  const s=document.createElement('span'); s.className='rpl';
+  s.style.cssText=`width:${d}px;height:${d}px;left:${e.clientX-r.left-d/2}px;top:${e.clientY-r.top-d/2}px`;
+  w.appendChild(s); el.appendChild(w); setTimeout(()=>w.remove(),600);
+ },true);
+ // Konten baru yang muncul tidak lebih dari 0,7 detik setelah ketukan (ganti tab, buka menu, daftar dimuat) masuk
+ // dengan gerak halus. Pembaruan otomatis di latar (tanpa ketukan) tidak dianimasikan supaya tidak berkedip.
+ const lewati=n=>n.nodeType!==1||n.classList.contains('rpl-w')||n.classList.contains('rpl')||/^(SCRIPT|STYLE|OPTION|BR|SPAN|B|I|SMALL|SVG|PATH|LINE|RECT|TEXT|CIRCLE|POLYLINE|G)$/i.test(n.tagName);
+ if(!hemat) new MutationObserver(ms=>{
+  if(Date.now()-klikTerakhir>700) return;
+  for(const m of ms){
+   if(m.type==='childList'){ for(const n of m.addedNodes){ if(!lewati(n)&&!n.closest('.rpl-w')){ n.classList.add('m3-masuk'); setTimeout(()=>n.classList.remove('m3-masuk'),400); } } }
+   else if(m.attributeName==='style'&&/display:\s*none/.test(m.oldValue||'')&&m.target.style.display!=='none'&&!lewati(m.target)){
+    const n=m.target; n.classList.add('m3-masuk'); setTimeout(()=>n.classList.remove('m3-masuk'),400); }
+  }
+ }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style'],attributeOldValue:true});
+ // Dialog keluar dengan animasi singkat. Bila dibuka lagi selama animasi, tetap terbuka.
+ const asli=DOMTokenList.prototype.add;
+ DOMTokenList.prototype.add=function(...k){ if(k.includes('show')&&this.contains('tutup')){ this.remove('tutup'); } return asli.apply(this,k); };
+ window.m3Tutup=function(el){
+  if(!el||!el.classList.contains('show')) return;
+  if(hemat){ el.classList.remove('show'); return; }
+  el.classList.add('tutup');
+  setTimeout(()=>{ if(el.classList.contains('tutup')) el.classList.remove('show','tutup'); },160);
+ };
+})();
 </script>
 </body></html>
