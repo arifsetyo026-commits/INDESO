@@ -63,7 +63,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
 th{font-size:var(--fs-2xs);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}td small{display:block;color:var(--muted);font-size:var(--fs-2xs)}
 .mRow{display:grid;grid-template-columns:minmax(0,1fr) 92px 34px;gap:6px;margin-top:8px;align-items:center}
-.botNav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:#003c21;border-top:1px solid rgba(117,220,46,.3);padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,30,15,.2)}
+.botNav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:#003c21;border-top:1px solid rgba(117,220,46,.3);padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,30,15,.2)}
 .botNav button{background:none;border:0;color:#dcebe2;font-size:var(--fs-2xs);font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:10px;position:relative}
 .botNav button span{font-size:18px;line-height:1}
 .botNav button.on{background:linear-gradient(90deg,#087d40,#07904a);color:#fff;box-shadow:inset 0 0 0 1px rgba(117,220,46,.6)}
@@ -140,6 +140,25 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
 .overlay.tutup .modal{animation:m3DialogKeluar .16s var(--md-ease-out) forwards}
 .m3-masuk{animation:m3Masuk .28s var(--md-ease-in) both}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rpl-w{display:none}}
+
+/* --- Beranda & tata letak keuangan yang lebih jelas --- */
+.todo{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--md-outline-variant)}
+.todo:last-child{border-bottom:0}.todoIc{width:40px;height:40px;flex:none;border-radius:20px;display:grid;place-items:center;font-size:18px;background:var(--md-c)}
+.todo.penting .todoIc{background:var(--md-error-container);color:var(--md-on-error-container)}.todo.ok .todoIc{background:var(--md-primary-container);color:var(--md-on-primary-container)}
+.todo.tunggu .todoIc{background:#ffefc2;color:#5b4300}
+.todo .isi{flex:1;min-width:0}.todo .isi b{display:block;font-size:var(--fs-md)}.todo .isi small{display:block;color:var(--md-on-surface-variant);font-size:var(--fs-xs);margin-top:2px}
+.uangGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:720px){.uangGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.uang{background:var(--md-c-low);border-radius:16px;padding:12px 14px;min-width:0}
+.uang small{display:block;color:var(--md-on-surface-variant);font-size:var(--fs-xs);font-weight:600}
+.uang b{display:block;font-size:var(--fs-xl);margin:4px 0 2px;overflow-wrap:anywhere}
+.uang span{display:block;color:var(--md-on-surface-variant);font-size:var(--fs-2xs);line-height:1.4}
+.uang.utama{background:var(--md-primary-container)}.uang.utama b,.uang.utama small,.uang.utama span{color:var(--md-on-primary-container)}
+.uang.awas{background:#ffefc2}.uang.awas b{color:#5b4300}
+.hint{font-size:var(--fs-xs);color:var(--md-on-surface-variant);line-height:1.5;margin:0 0 10px}
+.ringkasBh{background:var(--md-primary-container);color:var(--md-on-primary-container);border-radius:16px;padding:12px 14px;margin-bottom:8px;font-size:var(--fs-sm);line-height:1.55}
+.ringkasBh b{font-size:var(--fs-md)}
+#keuSub{position:sticky;top:0;z-index:5;background:var(--md-surface);padding:8px 0;margin:0 0 6px}
 </style></head><body>
 <div class="hero"><img src="/static/banner.jpg" alt="Internet Desa — banner" width="1519" height="300"><div class="heroJam" id="heroJam" aria-label="Jam sekarang"><b>--:--</b><small>&nbsp;</small></div></div>
 
@@ -147,7 +166,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
  <button class="topBtn" onclick="bukaPassword()" aria-label="Ganti password" title="Ganti password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg><span class="t">Password</span></button>
 </header>
 <main class="main">
- <section class="statusBanner"><div class="statusMain"><div class="statusIcon">⌂</div><div><div class="eyebrow">ADMIN WILAYAH</div><h2 id="lokNama">—</h2><p id="lokSub">Memuat data wilayah…</p></div></div>
+ <section class="statusBanner" id="banner"><div class="statusMain"><div class="statusIcon">⌂</div><div><div class="eyebrow">ADMIN WILAYAH</div><h2 id="lokNama">—</h2><p id="lokSub">Memuat data wilayah…</p></div></div>
   <div class="kpis">
    <div class="kpi"><div class="kpiTop"><span class="kpiIcon">♟</span>Pelanggan Aktif</div><strong id="kAktif">—</strong><small id="kAktifSub">&nbsp;</small></div>
    <div class="kpi"><div class="kpiTop"><span class="kpiIcon">▣</span>Online</div><strong id="kOnline">—</strong><small id="kOnlineSub">PPPoE tersambung</small></div>
@@ -156,7 +175,13 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
   </div></section>
  <div class="msg" id="msg"></div>
 
- <div id="pelView">
+ <div id="homeView">
+  <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">✓</span>Yang perlu dilakukan</div><span class="cardMeta" id="hTodoMeta"></span></div><div class="cardBody" id="hTodo"><div class="muted">Memuat…</div></div></section>
+  <section class="card" id="hUangCard"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">₨</span>Posisi uang wilayah</div><button class="btnS" onclick="tab('keu')">Rincian</button></div>
+   <div class="cardBody"><div class="uangGrid" id="hUang"></div><div class="hint" id="hUangKet" style="margin:10px 0 0"></div></div></section>
+ </div>
+
+ <div id="pelView" style="display:none">
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">♙</span>Pelanggan Wilayah</div><button class="btnS go" onclick="bukaTambah()">+ Tambah pelanggan</button></div>
    <div class="cardBody">
     <input class="search" id="cari" placeholder="Cari nama, ID, username, alamat…" oninput="render()" aria-label="Cari pelanggan">
@@ -206,41 +231,65 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
  </div>
 
  <div id="keuView" style="display:none">
+  <div class="blFilters" id="keuSub"><button data-k="tagihan" class="on" onclick="subKeu('tagihan')">Tagihan</button><button data-k="bagi" onclick="subKeu('bagi')">Bagi hasil</button><button data-k="setor" onclick="subKeu('setor')">Setoran</button><button data-k="modal" onclick="subKeu('modal')">Modal &amp; pinjaman</button><button data-k="trx" onclick="subKeu('trx')">Transaksi</button></div>
+  <div class="ks" data-k="tagihan">
+  <p class="hint">Tagihan pelanggan wilayah Anda per bulan dan siapa saja yang masih menunggak. Pembayaran dicatat oleh Pusat.</p>
   <div class="khSum">
    <div class="blBox kasPlus"><small>Uang masuk bulan ini</small><b id="kMasuk">—</b><span id="kMasukSub">—</span></div>
    <div class="blBox"><small>Tagihan bulan ini</small><b id="kTagih">—</b><span id="kTagihSub">—</span></div>
    <div class="blBox"><small>Total tunggakan</small><b id="kTotTunggak">—</b><span id="kTotTunggakSub">—</span></div>
   </div>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">₨</span>Per Bulan</div><span class="chip off">Hanya lihat</span></div>
-   <div class="cardBody tw"><table><thead><tr><th>Bulan</th><th>Ditagih</th><th>Lunas</th><th>Belum</th><th>Uang masuk</th></tr></thead><tbody id="kBulan"></tbody></table></div></section>
+   <div class="cardBody" id="kBulan"></div></section>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">!</span>Tunggakan per Pelanggan</div></div><div class="cardBody" id="kTunggakList"></div></section>
+  </div>
+  <div class="ks" data-k="bagi" style="display:none">
+  <p class="hint">Setiap bulan, uang wilayah dipakai dulu untuk menutup semua beban dan mengembalikan pinjaman Pusat. Sisanya laba bersih yang dibagi antara Anda dan Pusat. Angka yang sama dilihat Pusat.</p>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">%</span>Bagi Hasil Wilayah</div><span class="cardMeta" id="kBhMeta"></span></div><div class="cardBody" id="kBh"><div class="muted">Memuat…</div></div></section>
+  </div>
+  <div class="ks" data-k="setor" style="display:none">
+  <p class="hint">Uang tagihan yang Anda terima disetor ke Pusat setelah buku bulan itu ditutup, dikurangi bagian Anda. Setiap setoran wajib disertai foto bukti dan diperiksa owner.</p>
   <section class="card" id="kSetorCard" style="display:none"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇪</span>Setor ke Pusat</div><span class="cardMeta" id="kSetorMeta"></span></div>
    <div class="cardBody plForm">
     <div class="plSub" id="kSetorInfo"></div>
+    <div class="plBtns" id="ksBuka"><button class="plSave" onclick="bukaForm('ksForm','ksBuka')">+ Catat setoran baru</button></div>
+    <div id="ksForm" style="display:none">
     <label for="ksJml">Jumlah disetor (Rp)</label><input id="ksJml" inputmode="numeric">
     <label for="ksTgl">Tanggal setor</label><input id="ksTgl" type="date">
     <label for="ksMetode">Metode</label><select id="ksMetode"><option value="transfer">Transfer</option><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="lainnya">Lainnya</option></select>
     <label for="ksBukti">Foto bukti setor (wajib)</label><input id="ksBukti" type="file" accept="image/*,application/pdf">
     <label for="ksCat">Catatan (opsional)</label><input id="ksCat" maxlength="300">
-    <div class="plBtns"><button class="plSave" id="ksBtn" onclick="kirimSetor()">Kirim setoran</button></div>
-    <div class="plSub" style="margin-top:10px"><b>Riwayat setoran</b></div><div id="ksList"></div>
+    <div class="plBtns"><button class="plSave" id="ksBtn" onclick="kirimSetor()">Kirim setoran</button><button class="btnS" onclick="tutupFormKecil('ksForm','ksBuka')">Batal</button></div>
+    </div>
+    <div class="plSub" style="margin-top:14px"><b>Riwayat setoran</b></div><div id="ksList"></div>
    </div></section>
+  <div class="muted" id="ksTanpaKas" style="display:none">Kas wilayah ini dipegang Pusat (Anda belum ditunjuk sebagai pemegang kas), jadi tidak ada setoran.</div>
+  </div>
+  <div class="ks" data-k="modal" style="display:none">
   <section class="card" id="kMdCard" style="display:none"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">◆</span>Modal Bersama Wilayah</div><span class="cardMeta" id="kMdMeta"></span></div><div class="cardBody" id="kMd"></div></section>
   <section class="card" id="kPjCard" style="display:none"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇩</span>Pinjaman dari Pusat</div><span class="cardMeta" id="kPjMeta"></span></div>
    <div class="cardBody plForm">
     <div class="plSub">Bila kas wilayah tidak cukup menutup beban (mis. bulan rugi), ajukan pinjaman ke Pusat. Pinjaman dikembalikan otomatis dari laba wilayah mulai bulan berikutnya, sebelum laba dibagi.</div>
+    <div class="plBtns" id="pjBuka"><button class="plSave" id="pjBtn" onclick="bukaForm('pjForm','pjBuka')">+ Ajukan pinjaman</button></div>
+    <div id="pjForm" style="display:none">
     <label for="pjJml">Jumlah (Rp)</label><input id="pjJml" inputmode="numeric">
     <label for="pjAlasan">Untuk keperluan apa</label><input id="pjAlasan" maxlength="300" placeholder="mis. bayar bandwidth bulan ini, kas minus">
-    <div class="plBtns"><button class="plSave" id="pjBtn" onclick="ajukanPinjaman()">Ajukan pinjaman</button></div>
+    <div class="plBtns"><button class="plSave" onclick="ajukanPinjaman()">Kirim pengajuan</button><button class="btnS" onclick="tutupFormKecil('pjForm','pjBuka')">Batal</button></div>
+    </div>
     <div id="pjList" style="margin-top:10px"></div>
    </div></section>
+  <div class="muted" id="mdKosong" style="display:none">Belum ada modal bersama atau pinjaman untuk wilayah ini.</div>
+  </div>
+  <div class="ks" data-k="trx" style="display:none">
+  <p class="hint">Pemasukan dan pengeluaran yang dicatat atas nama kas wilayah Anda (di luar pembayaran tagihan).</p>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇅</span>Transaksi Kas Wilayah</div><span class="cardMeta">50 terakhir</span></div><div class="cardBody" id="kTrx"></div></section>
-  <div class="note">Keuangan wilayah Anda, hanya untuk dilihat. Pembayaran dan transaksi dicatat oleh Pusat.</div>
+  </div>
+  <div class="note">Pembayaran tagihan dan transaksi dicatat oleh Pusat. Anda mencatat setoran ke Pusat dan pengajuan pinjaman.</div>
  </div>
 </main>
 <nav class="botNav" aria-label="Menu">
- <button type="button" id="nbPel" class="on" onclick="tab('pel')"><span>♙</span>Pelanggan</button>
+ <button type="button" id="nbHome" class="on" onclick="tab('home')"><span>⌂</span>Beranda</button>
+ <button type="button" id="nbPel" onclick="tab('pel')"><span>♙</span>Pelanggan</button>
  <button type="button" id="nbMat" onclick="tab('mat')"><span>▤</span>Material<i class="nBadge" id="nbMatN"></i></button>
  <button type="button" id="nbKeu" onclick="tab('keu')"><span>₨</span>Keuangan</button>
  <button type="button" id="nbAkun" onclick="bukaPassword()"><span>⚿</span>Akun</button>
@@ -253,13 +302,16 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const rp=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 const BULAN=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const namaBulan=p=>{const [y,m]=String(p||'').split('-');return m?BULAN[Number(m)-1]+' '+y:'—';};
-let D=null, F='aktif', K=null, M=null, TAB='pel';
+let D=null, F='aktif', K=null, M=null, TAB='home', KAS=null;
 async function api(url,opt){ const r=await fetch(url,opt); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status)); return d; }
 function pesan(t,ok){ const m=$('msg'); m.style.color=ok?'#0b7a3b':'#b42318'; m.textContent=t||''; if(t) m.scrollIntoView({behavior:'smooth',block:'center'}); }
 async function keluar(){ if(!confirm('Keluar dari akun ini?')) return; try{await _fetchAsli('/api/logout',{method:'POST'});}catch(e){} location.replace('/login'); }
-function tampil(v){ for(const [id,on] of [['pelView',v==='pel'],['matView',v==='mat'],['keuView',v==='keu'],['formView',v==='form'],['pwView',v==='pw']]) $(id).style.display=on?'block':'none';
- for(const [id,k] of [['nbPel','pel'],['nbMat','mat'],['nbKeu','keu'],['nbAkun','pw']]) $(id).classList.toggle('on',v===k||(v==='form'&&k==='pel')); }
-function tab(t){ TAB=t; pesan(''); tampil(t); if(t==='keu') muatKeuangan(); if(t==='mat') muatMaterial(); }
+function tampil(v){ $('banner').style.display=v==='home'?'':'none'; for(const [id,on] of [['homeView',v==='home'],['pelView',v==='pel'],['matView',v==='mat'],['keuView',v==='keu'],['formView',v==='form'],['pwView',v==='pw']]) $(id).style.display=on?'block':'none';
+ for(const [id,k] of [['nbHome','home'],['nbPel','pel'],['nbMat','mat'],['nbKeu','keu'],['nbAkun','pw']]) $(id).classList.toggle('on',v===k||(v==='form'&&k==='pel')); }
+function tab(t,sub){ TAB=t; pesan(''); tampil(t); if(t==='keu'){ muatKeuangan(); if(sub) subKeu(sub); } if(t==='mat') muatMaterial(); if(t==='home') muatBeranda(); window.scrollTo(0,0); }
+function subKeu(k){ document.querySelectorAll('#keuSub button').forEach(b=>b.classList.toggle('on',b.dataset.k===k)); document.querySelectorAll('#keuView .ks').forEach(x=>x.style.display=x.dataset.k===k?'':'none'); }
+function bukaForm(form,tombol){ $(form).style.display=''; $(tombol).style.display='none'; }
+function tutupFormKecil(form,tombol){ $(form).style.display='none'; $(tombol).style.display=''; }
 function tutupForm(){ tab(TAB); }
 function bukaPassword(){ pesan(''); tampil('pw'); $('pwMsg').textContent=''; }
 async function simpanPassword(){
@@ -333,6 +385,53 @@ async function simpanTambah(){
  catch(e){ pesan('Gagal: '+e.message); }
  finally{ b.disabled=false; }
 }
+// ===== Beranda: yang perlu dilakukan + posisi uang + pelanggan, dengan penjelasan singkat =====
+function kalimatBh(bh){
+ if(!bh||!bh.bulan.length) return '';
+ const b=bh.bulan.filter(x=>x.ditutup).slice(-1)[0]||bh.bulan[bh.bulan.length-1];
+ const status=b.ditutup?'sudah ditutup':'masih berjalan, angka perkiraan';
+ if(b.rugi) return `<b>Buku ${esc(namaBulan(b.periode))}</b> (${status}): wilayah <b>rugi ${rp(-b.laba_operasional)}</b>, jadi bagian Anda Rp0. Bila kas wilayah tidak cukup menutup beban, ajukan pinjaman ke Pusat.`;
+ return `<b>Buku ${esc(namaBulan(b.periode))}</b> (${status}): laba bersih wilayah <b>${rp(b.laba_bersih)}</b> → bagian Anda <b>${rp(b.bagian_admin)}</b> (${bh.persen_admin}%), bagian Pusat <b>${rp(b.bagian_pusat)}</b> (${bh.persen_pusat}%).`;
+}
+async function muatBeranda(){
+ if(!D) return;
+ try{ KAS=await api('/api/wilayah/kas',{cache:'no-store'}); }catch(e){ KAS=null; }
+ try{ M=await api('/api/wilayah/material',{cache:'no-store'}); }catch(e){}
+ const aktif=D.pelanggan.filter(p=>p.status==='aktif'), ditagih=aktif.filter(p=>p.tagihan_bulan_ini), lunas=ditagih.filter(p=>p.tagihan_bulan_ini==='lunas');
+ const belum=ditagih.filter(p=>p.tagihan_bulan_ini==='belum'), tunggak=D.pelanggan.filter(p=>p.n_tunggak>0), totTunggak=tunggak.reduce((a,p)=>a+(p.tunggak||0),0);
+ const pppoe=aktif.filter(p=>p.koneksi!=='ap'), offline=pppoe.filter(p=>!p.online);
+ const P=KAS&&KAS.posisi, todo=[];
+ const item=(jenis,ic,judul,ket,aksi,label)=>todo.push(`<div class="todo ${jenis}"><div class="todoIc">${ic}</div><div class="isi"><b>${judul}</b>${ket?`<small>${ket}</small>`:''}</div>${aksi?`<button class="btnS${jenis==='penting'?' go':''}" onclick="${aksi}">${label}</button>`:''}</div>`);
+ if(P){
+  if(P.wajib_setor>0) item('penting','⇪','Setor '+rp(P.wajib_setor)+' ke Pusat','Uang wilayah s/d buku '+esc(namaBulan(P.tutup_terakhir))+' setelah dikurangi bagian Anda. Lampirkan foto bukti.',"tab('keu','setor')",'Setor');
+  const tanpaBukti=(KAS.setoran||[]).filter(x=>x.status==='tanpa_bukti'||x.status==='ditolak');
+  if(tanpaBukti.length) item('penting','📷','Kirim bukti '+tanpaBukti.length+' setoran',tanpaBukti.map(x=>'#S'+x.id+' '+rp(x.jumlah)+(x.status==='ditolak'?' (ditolak: '+esc(x.alasan_tolak||'')+')':'')).join(' · '),"tab('keu','setor')",'Kirim');
+  if(P.menunggu.n) item('tunggu','⏳',P.menunggu.n+' setoran sedang diperiksa owner','Total '+rp(P.menunggu.jumlah)+'. Tidak perlu tindakan.');
+  const pj=(P.pinjaman||[]).find(x=>x.status==='menunggu');
+  if(pj) item('tunggu','⏳','Pinjaman '+rp(pj.jumlah)+' menunggu persetujuan Pusat',esc(pj.alasan||''));
+ }
+ if(tunggak.length) item('penting','!',tunggak.length+' pelanggan menunggak, total '+rp(totTunggak),'Tagih langsung atau ingatkan lewat WA. Rinciannya di Keuangan → Tagihan.',"tab('keu','tagihan')",'Lihat');
+ if(belum.length) item('','◷',belum.length+' pelanggan belum bayar tagihan '+esc(namaBulan(D.periode)),belum.slice(0,4).map(p=>esc(p.nama)).join(', ')+(belum.length>4?', …':''),"tab('pel')",'Lihat');
+ if(offline.length) item('','▣',offline.length+' pelanggan PPPoE sedang offline',offline.slice(0,4).map(p=>esc(p.nama)).join(', ')+(offline.length>4?', …':'')+'. Bisa karena listrik/ONU mati di rumah pelanggan.',"tab('pel')",'Lihat');
+ const mat=M?(M.permintaan||[]).filter(m=>m.status==='menunggu'||m.status==='diproses'):[];
+ if(mat.length) item('tunggu','▤',mat.length+' permintaan material sedang diproses Pusat','',"tab('mat')",'Lihat');
+ if(!todo.length) item('ok','✓','Semua beres','Tidak ada yang perlu dilakukan saat ini.');
+ $('hTodo').innerHTML=todo.join(''); $('hTodoMeta').textContent=todo.length&&!todo[0].includes('Semua beres')?todo.length+' hal':'';
+ const kotak=(cls,judul,nilai,ket)=>`<div class="uang ${cls}"><small>${judul}</small><b>${nilai}</b><span>${ket}</span></div>`;
+ if(P){
+  const bh=P.bagi_hasil;
+  $('hUang').innerHTML=kotak('','Uang masuk bulan ini',rp(P.masuk_bulan_ini),'Pembayaran tagihan & pemasukan wilayah di '+esc(namaBulan(D.periode))+'.')
+   +kotak('utama','Uang di tangan Anda',rp(P.di_tangan),'Uang wilayah yang Anda pegang dan belum diterima Pusat.')
+   +kotak(P.wajib_setor>0?'awas':'','Wajib setor ke Pusat',rp(P.wajib_setor),P.tutup_terakhir?'Untuk buku s/d '+esc(namaBulan(P.tutup_terakhir))+'. Bulan berjalan disetor setelah bukunya ditutup.':'Belum ada buku yang ditutup Pusat.')
+   +kotak('','Bagian Anda (bagi hasil)',rp(P.bagian_admin_ditahan),bh&&bh.bulan.length?bh.persen_admin+'% dari laba bersih wilayah, dari buku yang sudah ditutup. Boleh Anda simpan.':'Bagi hasil '+(bh?bh.persen_admin+'/'+bh.persen_pusat+' ':'')+'mulai Buku '+esc(namaBulan(bh?bh.mulai:''))+'.')
+   +(bh&&bh.hutang_pinjaman?kotak('awas','Sisa pinjaman ke Pusat',rp(bh.hutang_pinjaman),'Dipotong otomatis dari laba bulan berikutnya sebelum dibagi.'):'')
+   +(P.modal?kotak('','Modal Anda di wilayah',rp(P.modal.setor_admin),'Porsi '+String(P.modal.porsi_admin).replace('.',',')+'% dari modal '+rp(P.modal.target)+'.'):'');
+  $('hUangKet').innerHTML=kalimatBh(bh);
+ } else {
+  $('hUang').innerHTML=''; $('hUangKet').innerHTML='Kas wilayah ini dipegang langsung oleh Pusat (Anda belum ditunjuk sebagai pemegang kas). Anda tidak memegang uang wilayah, jadi tidak ada setoran.';
+ }
+
+}
 // Rincian bagi hasil wilayah (sama di Keuangan Pusat, halaman admin wilayah, dan portal mitra pemegang kas).
 function htmlBagiHasil(bh,rpF,namaF){
  if(!bh) return '';
@@ -355,7 +454,7 @@ function htmlBagiHasil(bh,rpF,namaF){
 }
 async function muatKeuangan(){
  try{ K=await api('/api/wilayah/keuangan',{cache:'no-store'}); }
- catch(e){ $('kBulan').innerHTML='<tr><td colspan="5">Gagal memuat: '+esc(e.message)+'</td></tr>'; return; }
+ catch(e){ $('kBulan').innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; return; }
  const ini=K.per_bulan[0]||{};
  $('kMasuk').textContent=rp(ini.uang_masuk); $('kMasukSub').textContent='pembayaran '+namaBulan(ini.periode);
  $('kTagih').textContent=rp(ini.ditagih); $('kTagihSub').textContent=`lunas ${ini.n_lunas||0} · belum ${ini.n_belum||0}`;
@@ -363,16 +462,22 @@ async function muatKeuangan(){
  muatSetor();
  const bh=K.kas&&K.kas.bagi_hasil;
  $('kBhMeta').textContent=bh?`${bh.persen_admin}% admin · ${bh.persen_pusat}% Pusat`:'';
- $('kBh').innerHTML=bh?`<div class="plSub">Laba bersih setelah semua beban operasional dan pengembalian pinjaman Pusat. Bagian admin ditahan wilayah; sisanya disetor. Angka yang sama dilihat Pusat.</div>`+htmlBagiHasil(bh,rp,namaBulan)
+ $('kBh').innerHTML=bh?(kalimatBh(bh)?`<div class="ringkasBh">${kalimatBh(bh)}</div>`:'')+`<div class="plSub">Rincian 3 buku terakhir:</div>`+htmlBagiHasil(bh,rp,namaBulan)
   :'<div class="muted">Kas wilayah ini dipegang Pusat (belum ada admin wilayah pemegang kas).</div>';
- $('kBulan').innerHTML=K.per_bulan.map(b=>`<tr><td>${namaBulan(b.periode)}</td><td>${rp(b.ditagih)}<small>${b.n} tagihan</small></td><td>${rp(b.lunas)}<small>${b.n_lunas} lunas</small></td><td>${rp(b.belum)}<small>${b.n_belum} belum</small></td><td><b>${rp(b.uang_masuk)}</b></td></tr>`).join('');
+ const bln=K.per_bulan.filter(x=>x.n||x.uang_masuk);
+ $('kBulan').innerHTML=bln.length?bln.map(x=>{ const persen=x.ditagih?Math.round(x.lunas*100/x.ditagih):0; return `<div class="blRow"><div class="info"><div class="plName">${namaBulan(x.periode)}</div>
+  <div class="plSub">Ditagih ${rp(x.ditagih)} (${x.n} pelanggan) · lunas ${x.n_lunas} · belum ${x.n_belum}${x.belum?' ('+rp(x.belum)+')':''}</div>
+  <div style="background:var(--md-c);border-radius:99px;height:6px;margin-top:6px"><div style="width:${persen}%;height:6px;border-radius:99px;background:var(--md-primary)"></div></div></div>
+  <div style="text-align:right;flex:none"><div class="amt" style="color:#0b7a3b">${rp(x.uang_masuk)}</div><div class="plSub">uang masuk</div></div></div>`; }).join('')
+  :'<div class="muted">Belum ada tagihan untuk wilayah ini.</div>';
  $('kTunggakList').innerHTML=K.tunggakan.length?K.tunggakan.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.nama)}</div><div class="plSub">${esc(t.id_pelanggan||'')} · ${esc(t.username)} · ${t.n} bulan sejak ${namaBulan(t.sejak)}</div></div><div class="amt" style="color:#b42318">${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Tidak ada tunggakan.</div>';
  $('kTrx').innerHTML=K.transaksi.length?K.transaksi.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.kategori||'Transaksi')}</div><div class="plSub">${esc(t.tanggal)}${t.keterangan?' · '+esc(t.keterangan):''}</div></div><div class="amt" style="color:${t.jenis==='masuk'?'#0b7a3b':'#b42318'}">${t.jenis==='masuk'?'+':'−'}${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Belum ada transaksi kas wilayah.</div>';
 }
 // ===== Setor ke Pusat (hanya admin wilayah pemegang kas) =====
 const KS_ST={tanpa_bukti:['warn','Belum ada bukti'],menunggu:['warn','Diperiksa owner'],diterima:['ok','Diterima'],ditolak:['bad','Ditolak']};
 async function muatSetor(){
- let d; try{ d=await api('/api/wilayah/kas',{cache:'no-store'}); }catch(e){ $('kSetorCard').style.display='none'; return; }
+ let d; try{ d=await api('/api/wilayah/kas',{cache:'no-store'}); }catch(e){ $('kSetorCard').style.display='none'; $('ksTanpaKas').style.display=''; $('kPjCard').style.display='none'; $('mdKosong').style.display=''; return; }
+ $('ksTanpaKas').style.display='none'; $('mdKosong').style.display='none';
  const p=d.posisi, hari=new Date().toLocaleDateString('sv-SE'); $('kSetorCard').style.display='';
  $('kSetorMeta').textContent=p.wajib_setor?'wajib '+rp(p.wajib_setor):'lunas';
  $('kSetorInfo').innerHTML=(p.wajib_setor?`Wajib setor ke Pusat${p.tutup_terakhir?' s/d buku '+esc(namaBulan(p.tutup_terakhir)):''}: <b style="color:#b45309">${rp(p.wajib_setor)}</b>`:'✓ Tidak ada yang wajib disetor saat ini.')
@@ -398,7 +503,7 @@ const PJ_ST={menunggu:['warn','Menunggu Pusat'],disetujui:['ok','Cair'],ditolak:
 function gambarPinjaman(p){
  $('kPjCard').style.display=''; const pj=p.pinjaman||[], tunggu=pj.some(x=>x.status==='menunggu'), sisa=p.bagi_hasil?p.bagi_hasil.hutang_pinjaman:0;
  $('kPjMeta').textContent=sisa?'sisa pinjaman '+rp(sisa):'';
- $('pjBtn').disabled=tunggu; $('pjBtn').textContent=tunggu?'Menunggu persetujuan Pusat':'Ajukan pinjaman';
+ $('pjBtn').disabled=tunggu; $('pjBtn').textContent=tunggu?'Menunggu persetujuan Pusat':'+ Ajukan pinjaman';
  $('pjList').innerHTML=pj.map(x=>{ const [c,t]=PJ_ST[x.status]||['off',x.status]; return `<div class="blRow"><div class="info"><div class="plName">#PJ${x.id} · ${rp(x.jumlah)} <span class="chip ${c}">${t}</span></div><div class="plSub">${esc(x.diminta_pada.slice(0,10))} · ${esc(x.alasan||'')}${x.tanggal_cair?' · cair '+esc(x.tanggal_cair):''}${x.catatan?' · '+esc(x.catatan):''}</div></div>${x.status==='menunggu'?`<button class="btnS" onclick="batalPinjaman(${x.id})">Batalkan</button>`:''}</div>`; }).join('');
 }
 async function ajukanPinjaman(){
@@ -406,7 +511,7 @@ async function ajukanPinjaman(){
  if(!(body.jumlah>0)){ pesan('Isi jumlah pinjaman.'); return; } if(body.alasan.length<5){ pesan('Tuliskan keperluan pinjaman.'); return; }
  if(!confirm('Ajukan pinjaman '+rp(body.jumlah)+' ke Pusat? Dikembalikan dari laba wilayah bulan berikutnya.')) return;
  try{ const r=await api('/api/wilayah/pinjaman',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); $('pjJml').value=''; $('pjAlasan').value='';
-  pesan('Pengajuan #PJ'+r.id+' terkirim ke Pusat.',true); muatSetor(); }
+  pesan('Pengajuan #PJ'+r.id+' terkirim ke Pusat.',true); tutupFormKecil('pjForm','pjBuka'); muatSetor(); }
  catch(e){ pesan('Gagal: '+e.message); } }
 async function batalPinjaman(id){ if(!confirm('Batalkan pengajuan #PJ'+id+'?')) return;
  try{ await api('/api/wilayah/pinjaman/'+id+'/batal',{method:'POST'}); muatSetor(); } catch(e){ pesan('Gagal: '+e.message); } }
@@ -419,7 +524,7 @@ async function kirimSetor(){
  const b=$('ksBtn'); b.disabled=true;
  try{ const r=await api('/api/wilayah/kas/setoran',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   await api('/api/wilayah/kas/setoran/'+r.id+'/bukti',{method:'POST',body:f}); $('ksBukti').value=''; $('ksCat').value='';
-  pesan('Setoran #S'+r.id+' terkirim, menunggu diperiksa owner.',true); muatSetor(); }
+  pesan('Setoran #S'+r.id+' terkirim, menunggu diperiksa owner.',true); tutupFormKecil('ksForm','ksBuka'); muatSetor(); }
  catch(e){ pesan('Gagal: '+e.message); }
  finally{ b.disabled=false; } }
 const STATUS_M={menunggu:['warn','Menunggu Pusat'],diproses:['info','Diproses'],dikirim:['ok','Dikirim'],ditolak:['bad','Ditolak'],batal:['off','Dibatalkan']};
@@ -472,7 +577,7 @@ async function mBatal(id){
  const t=()=>{ const d=new Date(); el.firstChild.textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   el.lastChild.textContent=H[d.getDay()]+', '+d.getDate()+' '+BULAN[d.getMonth()]+' '+d.getFullYear(); };
  t(); setInterval(t,1000); })();
-muat(); setInterval(()=>{ if(TAB==='pel'&&$('pelView').style.display!=='none') muat(); },60000);
+muat().then(muatBeranda); setInterval(()=>{ if(TAB==='pel'&&$('pelView').style.display!=='none') muat(); },60000);
 api('/api/wilayah/material',{cache:'no-store'}).then(x=>{ M=x; $('nbMatN').textContent=x.permintaan.filter(m=>m.status==='menunggu'||m.status==='diproses').length||''; }).catch(()=>{});
 </script>
 <script>
