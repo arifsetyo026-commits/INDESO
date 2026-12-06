@@ -8391,6 +8391,47 @@ def kas_wilayah_setor_modal(lokasi: int, d: SetorModalIn, request: Request):
     return {"ok": True, "id": mid, "nomor": nomor}
 
 
+class UbahModalIn(BaseModel):
+    jumlah: int
+    tanggal: str
+    keterangan: Optional[str] = None
+
+
+@app.put("/api/kas-wilayah/modal/{mid}")
+def kas_wilayah_ubah_modal(mid: int, d: UbahModalIn, request: Request):
+    """Betulkan catatan modal yang salah (jumlah/tanggal/keterangan). Setoran admin ikut mengubah kas masuknya di Keuangan
+    (buku bulan lama & baru harus masih terbuka). Jejak perubahan tercatat di log aktivitas."""
+    _wajib_owner(request, "Hanya owner yang bisa mengubah catatan modal.")
+    if not 0 < d.jumlah <= 10_000_000_000:
+        raise HTTPException(status_code=400, detail="Jumlah modal tidak valid.")
+    _cek_tanggal_lalu(d.tanggal)
+    ket = (d.keterangan or "").strip()[:200] or None
+    with db() as conn:
+        _skema_kas_wilayah(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        m = conn.execute("SELECT * FROM modal_wilayah WHERE id = ?", (mid,)).fetchone()
+        if not m or m["status"] != "aktif":
+            raise HTTPException(status_code=404, detail="Catatan modal tidak ditemukan atau sudah dibatalkan.")
+        if m["transaksi_id"]:
+            t = conn.execute("SELECT tanggal, keterangan FROM transaksi WHERE id = ? AND status = 'aktif'",
+                             (m["transaksi_id"],)).fetchone()
+            if t:
+                _wajib_buku_terbuka(conn, t["tanggal"], d.tanggal)
+                dasar = (t["keterangan"] or "").split(" · ")[0]
+                conn.execute("UPDATE transaksi SET jumlah = ?, tanggal = ?, keterangan = ?, diubah_oleh = ?, diubah_pada = ? "
+                             "WHERE id = ?", (d.jumlah, d.tanggal, dasar + (f" · {ket}" if ket else ""), _oleh(request),
+                                              _sekarang_str(), m["transaksi_id"]))
+                if t["tanggal"][:7] != d.tanggal[:7]:
+                    conn.execute("UPDATE transaksi SET nomor = NULL WHERE id = ?", (m["transaksi_id"],))
+                    _beri_nomor(conn, m["transaksi_id"])
+        conn.execute("UPDATE modal_wilayah SET jumlah = ?, tanggal = ?, keterangan = ? WHERE id = ?",
+                     (d.jumlah, d.tanggal, ket, mid))
+        conn.commit()
+    catat_aktivitas(_oleh(request), "modal_wilayah", f"#MD{mid} lokasi {m['lokasi']} diubah: {_rp(m['jumlah'])} {m['tanggal']} → "
+                    f"{_rp(d.jumlah)} {d.tanggal}" + (f" · {ket}" if ket else ""))
+    return {"ok": True}
+
+
 class BatalModalIn(BaseModel):
     alasan: str
 
