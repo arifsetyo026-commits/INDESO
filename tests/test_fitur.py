@@ -4773,15 +4773,21 @@ def test_bagi_hasil_wilayah(siap):
     r2 = TestClient(main.app)
     r2.post("/api/login", json={"username": "rina", "password": "mitrapass2"})
     assert r2.get("/api/mitra/kas").json()["posisi"]["bagi_hasil"]["bulan"][-1]["bagian_admin"] == round(laba * 0.4)
-    # pinjaman Pusat dari bulan sebelumnya dikembalikan dulu sebelum laba dibagi
+    # Kas W2 terpisah: semua yang dibayar Pusat untuk W2 (bandwidth 30rb + material 10rb) memotong kas W2; setelah
+    # bagian admin & bagian Pusat, kas W2 habis (tidak ada modal) -> tidak ada pinjaman otomatis.
+    b = w[2]["bagi_hasil"]["bulan"][-1]
+    assert b["dibayar_pusat"] == 40000 and b["kas_akhir"] == 0 and b["pinjaman_otomatis"] == 0
+    assert b["setor_bulan_ini"] == b["bagian_pusat"]
+    # pinjaman Pusat yang sudah cair (uangnya di tangan admin) dikembalikan dari kas wilayah saat buku ditutup;
+    # laba yang dibagi tidak berubah
     with main.db() as conn:
         conn.execute("INSERT INTO pinjaman_wilayah (lokasi, jumlah, diminta_oleh, diminta_pada, status, tanggal_cair) "
                      "VALUES (2, 50000, 'rina', '2026-01-01', 'disetujui', '2000-01-01')")
         conn.commit()
     w = {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}
     b = w[2]["bagi_hasil"]["bulan"][-1]
-    assert b["pengembalian_pinjaman"] == 50000 and b["laba_bersih"] == laba - 50000
-    assert w[2]["bagi_hasil"]["hutang_pinjaman"] == 0 and w[2]["wajib_setor"] == kas_op - round((laba - 50000) * 0.4)
+    assert b["pengembalian_pinjaman"] == 50000 and b["laba_bersih"] == laba
+    assert w[2]["bagi_hasil"]["hutang_pinjaman"] == 0 and w[2]["wajib_setor"] == kas_op - round(laba * 0.4) + 50000
     # admin wilayah (bukan mitra) sebagai pemegang kas: melihat bagi hasil & mencatat setoran dari halaman wilayah
     assert o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2}).status_code == 200
     d2 = TestClient(main.app)
@@ -5254,3 +5260,61 @@ def test_wilayah_lihat_beban_dari_pusat(siap):
     assert [x["keterangan"] for x in d["transaksi"]] == ["Bensin"]
     s = TestClient(main.app); s.post("/api/login", json={"username": "sari", "password": "wilayahpass1"})
     assert s.get("/api/wilayah/keuangan").json()["beban_pusat"] == []
+
+
+def test_kas_wilayah_terpisah_dari_pusat(siap):
+    """Kas wilayah terpisah dari kas Pusat: modal wilayah (walau uangnya dipegang Pusat) milik kas wilayah; yang dibayar
+    Pusat untuk wilayah memotong kas wilayah; kas wilayah minus saat tutup buku -> otomatis pinjaman ke Pusat, dikembalikan
+    dari kas wilayah buku berikutnya; rugi dibawa dan ditutup dari laba berikutnya sebelum dibagi."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    lalu = main._geser_periode(per, -1)
+    main.CONFIG["BAGI_HASIL_MULAI"], main.CONFIG["BAGI_HASIL_ADMIN_PERSEN"] = lalu, 40
+    with main.db() as conn:
+        main._siapkan_kas_wilayah(conn)
+        conn.execute("UPDATE pengaturan SET nilai = ? WHERE kunci = ?", (lalu, main._KUNCI_KAS_MULAI))
+        conn.commit()
+    for kode, nama, akun in ((2, "Dempel", "dewi"), (3, "Soborejo", "sari")):
+        assert k.post("/api/lokasi", json={"nama": nama}).json()["kode"] == kode
+        o.post("/api/akun", json={"username": akun, "password": "wilayahpass1", "peran": "wilayah", "lokasi": kode})
+        assert o.put(f"/api/lokasi/{kode}/pj-kas", json={"username": akun}).status_code == 200
+    kat = o.get("/api/keuangan/kategori").json()["kategori"]
+    kel = next(x["id"] for x in kat if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    mas = next(x["id"] for x in kat if x["nama"] == "Pendapatan jasa pemasangan")
+    t1 = f"{lalu}-05"
+    o.put("/api/kas-wilayah/2/modal", json={"target": 3000000, "porsi_admin": 33})
+    assert o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "admin", "jumlah": 1000000, "tanggal": t1}).status_code == 200
+    for lok, j in ((2, 408000), (3, 100000)):          # Starlink dibayar Pusat, dibebankan ke wilayah
+        assert o.post("/api/keuangan/transaksi", json={"tanggal": t1, "jenis": "keluar", "kategori_id": kel, "jumlah": j,
+                                                       "beban_lokasi": lok, "keterangan": "Starlink"}).status_code == 200
+    wil = lambda: {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}
+    w = wil()
+    # W2: modal 1jt (dititipkan di Pusat) - Starlink 408rb = kas W2 592rb, tanpa pinjaman
+    assert w[2]["kas"]["saldo"] == 592000 and w[2]["kas"]["di_pusat"] == 592000 and w[2]["kas"]["hutang"] == 0
+    assert w[3]["kas"]["saldo"] == -100000
+    # Ikhtisar: kas Pusat tidak memuat uang W2; kas W3 minus = piutang Pusat
+    r = o.get(f"/api/keuangan/ringkasan?periode={lalu}").json()
+    kt = r["kas_terpisah"]
+    assert kt["kas_pusat"] == r["saldo_akhir"] - 592000 and kt["piutang_wilayah"] == 100000
+    assert o.post(f"/api/keuangan/tutup-buku/{lalu}", json={}).status_code == 200
+    w = wil()
+    b2, b3 = w[2]["bagi_hasil"]["bulan"][0], w[3]["bagi_hasil"]["bulan"][0]
+    assert b2["rugi"] and b2["bagian_admin"] == 0 and b2["kas_akhir"] == 592000 and b2["pinjaman_otomatis"] == 0
+    assert b3["pinjaman_otomatis"] == 100000 and b3["kas_akhir"] == 0 and w[3]["bagi_hasil"]["hutang_pinjaman"] == 100000
+    assert w[2]["wajib_setor"] == 0 and w[3]["wajib_setor"] == 0
+    # Bulan ini: pemasukan W2 1jt, W3 300rb (dipegang admin). Rugi bulan lalu ditutup dulu sebelum laba dibagi.
+    for lok, j in ((2, 1000000), (3, 300000)):
+        assert o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "masuk", "kategori_id": mas, "jumlah": j,
+                                                       "lokasi": lok}).status_code == 200
+    assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
+    w = wil()
+    b2, b3 = w[2]["bagi_hasil"]["bulan"][-1], w[3]["bagi_hasil"]["bulan"][-1]
+    assert b2["rugi_ditutup"] == 408000 and b2["laba_bersih"] == 592000 and b2["bagian_admin"] == round(592000 * 0.4)
+    assert b2["kas_akhir"] == 1000000                     # modal utuh lagi: rugi Starlink tertutup laba
+    assert w[2]["wajib_setor"] == 0                       # bagian Pusat diambil dari uang W2 yang dititipkan di Pusat
+    assert w[2]["kas"]["di_pusat"] == 1000000 - (1000000 - round(592000 * 0.4))
+    assert b3["rugi_ditutup"] == 100000 and b3["laba_bersih"] == 200000 and b3["pengembalian_pinjaman"] == 100000
+    assert w[3]["bagi_hasil"]["hutang_pinjaman"] == 0 and b3["kas_akhir"] == 0
+    assert w[3]["wajib_setor"] == 300000 - 80000           # bagian Pusat 120rb + pengembalian pinjaman 100rb
+    assert o.get("/api/keuangan/keseluruhan").json()["neraca"]["seimbang"]

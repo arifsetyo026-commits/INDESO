@@ -5293,6 +5293,7 @@ def keuangan_ringkasan(periode: str, request: Request):
             "FROM transaksi t JOIN kategori_kas k ON k.id = t.kategori_id ORDER BY t.id DESC LIMIT 8"
         ).fetchall()
         estimasi = _estimasi_laba(conn, periode, ini, tren, piutang_periode[0])
+        kas_terpisah = _kas_terpisah(conn, periode, saldo_akhir)
     with db() as conn:
         tb = _buku_tertutup(conn, periode)
         abaikan = _kas_minus_diabaikan(conn)
@@ -5307,7 +5308,7 @@ def keuangan_ringkasan(periode: str, request: Request):
         "kas_terendah": kas_terendah, "talangan_sisa": talangan_sisa,
         "bulan_lalu": {k: lalu[k] for k in ("pendapatan", "beban", "laba")},
         "tren": tren,
-        "saldo_awal": saldo_awal, "saldo_akhir": saldo_akhir,
+        "saldo_awal": saldo_awal, "saldo_akhir": saldo_akhir, "kas_terpisah": kas_terpisah,
         "tagihan_periode": {"total": tagihan_periode[0], "jumlah": tagihan_periode[1]},
         "piutang_periode": {"total": piutang_periode[0], "jumlah": piutang_periode[1]},
         "piutang_total": {"total": piutang_total[0], "jumlah": piutang_total[1]},
@@ -8110,15 +8111,17 @@ def _masuk_wilayah(conn, lokasi: int, dari: str, sampai: str) -> int:
     return tagihan + trx
 
 
-# --- Bagi hasil wilayah (mulai BAGI_HASIL_MULAI) ---
-# Per bulan buku, uang kas wilayah dipakai dengan urutan:
-#   1. lunasi beban operasional yang dibayar Pusat untuk wilayah itu: komisi mitra wilayah, material yang dikirim/dipakai
-#      untuk wilayah (harga dibekukan saat keluar gudang), dan pengeluaran Pusat yang "dibebankan ke wilayah"
-#      (mis. bagian bandwidth);
-#   2. kembalikan pinjaman Pusat (bila ada bulan yang rugi);
-#   3. sisanya laba bersih: BAGI_HASIL_ADMIN_PERSEN ditahan admin wilayah, sisanya disetor ke Pusat.
-# Pengeluaran dari kas wilayah sendiri sudah mengurangi uang kas wilayah. Bulan yang rugi: bagian admin 0; bila kas
-# wilayah tidak cukup, wilayah mengajukan pinjaman ke Pusat (wajib dikembalikan dari laba bulan berikutnya).
+# --- Bagi hasil wilayah (mulai BAGI_HASIL_MULAI) & kas wilayah terpisah ---
+# Mulai buku BAGI_HASIL_MULAI, wilayah yang punya admin (pemegang kas) punya KAS SENDIRI, terpisah dari kas Pusat:
+#   + modal wilayah (setoran admin & alokasi Pusat; bila uangnya dipegang Pusat = uang wilayah yang dititipkan di Pusat)
+#   + pendapatan & transaksi kas wilayah
+#   - semua yang dibayar Pusat untuk wilayah (pengeluaran "dibebankan ke wilayah" termasuk aset, komisi mitra wilayah,
+#     material dari gudang Pusat): langsung memotong kas wilayah, bukan kas Pusat
+#   + pinjaman dari Pusat yang cair
+#   saat buku ditutup: - bagian admin (40% laba bersih) - bagian Pusat (60%) - pengembalian pinjaman (bila kas cukup).
+# Bila kas wilayah minus saat buku ditutup, kekurangannya otomatis menjadi PINJAMAN wilayah ke Pusat, dikembalikan
+# dari kas wilayah di buku berikutnya. Rugi suatu bulan dibawa: laba bulan berikutnya menutup rugi itu dulu sebelum
+# dibagi. Laba dihitung akrual (aset lewat penyusutan), kas dihitung tunai (aset memotong kas seharga belinya).
 
 def _bh_angka(conn, lokasi: int, periode: str) -> dict:
     a, b = _batas_periode(periode)
@@ -8166,35 +8169,98 @@ def _aset_wilayah(conn, lokasi: int, sebelum: str = "9999-12-31") -> list[dict]:
         (lokasi, lokasi, sebelum))]
 
 
+def _arus_kas_wilayah(conn, lokasi: int, dari: str, sampai: str) -> dict:
+    """Uang tunai kas wilayah pada [dari, sampai) di luar bagi hasil: transaksi kas wilayah (semua kategori), modal, dan
+    semua yang dibayar Pusat untuk wilayah (memotong kas wilayah)."""
+    trx = conn.execute("SELECT COALESCE(SUM(CASE WHEN jenis = 'masuk' THEN jumlah ELSE -jumlah END), 0) FROM transaksi "
+                       "WHERE status = 'aktif' AND lokasi = ? AND tanggal >= ? AND tanggal < ?", (lokasi, dari, sampai)).fetchone()[0]
+    aset_pusat = conn.execute("SELECT COALESCE(SUM(t.jumlah), 0) FROM transaksi t JOIN kategori_kas k ON k.id = t.kategori_id "
+                              "WHERE t.status = 'aktif' AND t.jenis = 'keluar' AND t.lokasi IS NULL AND t.beban_lokasi = ? "
+                              "AND k.umur_bulan > 0 AND t.tanggal >= ? AND t.tanggal < ?", (lokasi, dari, sampai)).fetchone()[0]
+    modal = conn.execute("SELECT COALESCE(SUM(jumlah), 0) FROM modal_wilayah WHERE lokasi = ? AND status = 'aktif' "
+                         "AND tanggal >= ? AND tanggal < ?", (lokasi, dari, sampai)).fetchone()[0]
+    return {"trx": trx, "aset_pusat": aset_pusat, "modal": modal}
+
+
 def _bagi_hasil_wilayah(conn, lokasi: int) -> dict:
-    """Rincian bagi hasil per bulan buku untuk wilayah ini (dari BAGI_HASIL_MULAI sampai bulan berjalan)."""
+    """Rincian bagi hasil & kas wilayah per bulan buku (dari BAGI_HASIL_MULAI sampai bulan berjalan)."""
     persen = max(0, min(100, int(CONFIG.get("BAGI_HASIL_ADMIN_PERSEN") or 0)))
     mulai_bh = (CONFIG.get("BAGI_HASIL_MULAI") or "").strip() or "2027-01"
     mulai = max(mulai_bh, _siapkan_kas_wilayah(conn))
+    awal_bh = f"{mulai}-01"
     tutup = conn.execute("SELECT MAX(periode) FROM tutup_buku").fetchone()[0] or ""
     sekarang = datetime.now().strftime("%Y-%m")
     hutang = conn.execute("SELECT COALESCE(SUM(jumlah), 0) FROM pinjaman_wilayah WHERE lokasi = ? AND status = 'disetujui' "
-                          "AND tanggal_cair < ?", (lokasi, f"{mulai}-01")).fetchone()[0]
+                          "AND tanggal_cair < ?", (lokasi, awal_bh)).fetchone()[0]
+    # Kas awal: modal yang belum terpakai untuk aset wilayah sebelum kas terpisah berlaku (+ pinjaman yang sudah cair).
+    # Kas operasional bulan-bulan
+    # sebelumnya sudah disetor seluruhnya ke Pusat (aturan lama).
+    sebelum = _arus_kas_wilayah(conn, lokasi, "0000-01-01", awal_bh)
+    aset_lama = sum(a["harga"] for a in _aset_wilayah(conn, lokasi, awal_bh))
+    kas = max(0, sebelum["modal"] - aset_lama) + hutang          # + pinjaman yang sudah cair (uangnya di wilayah)
+    kas_mulai, rugi_bawaan = kas, 0
     bulan, per = [], mulai
     while per <= sekarang:
+        a, b = _batas_periode(per)
         x = _bh_angka(conn, lokasi, per)
+        ak = _arus_kas_wilayah(conn, lokasi, a, b)
+        ditutup = per <= tutup
         beban_pusat_total = x["komisi_mitra"] + x["material"] + x["beban_pusat"] + x["penyusutan_aset"]
         kas_operasional = x["pendapatan"] - x["beban_kas_wilayah"]
         laba_operasional = kas_operasional - beban_pusat_total
-        kembali = min(hutang, max(0, laba_operasional))
-        laba = laba_operasional - kembali
-        admin = round(max(0, laba) * persen / 100)
-        hutang_awal = hutang
-        hutang = hutang - kembali + x["pinjaman_cair"]
-        bulan.append({**x, "periode": per, "ditutup": per <= tutup, "beban_pusat_total": beban_pusat_total,
+        if laba_operasional < 0:
+            tutup_rugi, rugi_bawaan = 0, rugi_bawaan - laba_operasional
+        else:
+            tutup_rugi = min(rugi_bawaan, laba_operasional)
+            rugi_bawaan -= tutup_rugi
+        laba = max(0, laba_operasional) - tutup_rugi
+        admin = round(laba * persen / 100)
+        pusat = laba - admin
+        # Arus kas tunai wilayah bulan ini
+        dibayar_pusat = x["komisi_mitra"] + x["material"] + x["beban_pusat"] + ak["aset_pusat"]
+        kas_awal, hutang_awal = kas, hutang
+        kas = kas + x["pendapatan_tagihan"] + ak["trx"] + ak["modal"] + x["pinjaman_cair"] - dibayar_pusat
+        sisa = kas - admin - pusat
+        kembali = min(hutang, max(0, sisa))
+        otomatis = max(0, -(sisa - kembali))
+        if ditutup:
+            kas = sisa - kembali + otomatis
+            hutang = hutang - kembali + otomatis
+        hutang += x["pinjaman_cair"]
+        bulan.append({**x, "periode": per, "ditutup": ditutup, "beban_pusat_total": beban_pusat_total,
                       "kas_operasional": kas_operasional, "laba_operasional": laba_operasional,
-                      "hutang_awal": hutang_awal, "pengembalian_pinjaman": kembali, "laba_bersih": laba,
-                      "rugi": laba_operasional < 0, "bagian_admin": admin, "bagian_pusat": max(0, laba) - admin,
-                      "setor_bulan_ini": kas_operasional - admin})
+                      "rugi": laba_operasional < 0, "rugi_ditutup": tutup_rugi, "rugi_dibawa": rugi_bawaan,
+                      "laba_bersih": laba, "bagian_admin": admin, "bagian_pusat": pusat,
+                      "kas_awal": kas_awal, "kas_trx": ak["trx"], "modal_masuk": ak["modal"],
+                      "dibayar_pusat": dibayar_pusat, "aset_dari_pusat": ak["aset_pusat"],
+                      "hutang_awal": hutang_awal, "pengembalian_pinjaman": kembali, "pinjaman_otomatis": otomatis,
+                      "setor_bulan_ini": pusat + kembali, "kas_akhir": kas, "hutang_akhir": hutang})
         per = _geser_periode(per, 1)
     return {"persen_admin": persen, "persen_pusat": 100 - persen, "mulai": mulai_bh, "bulan": bulan,
-            "hutang_pinjaman": hutang,
+            "kas_mulai": kas_mulai, "kas_wilayah": kas, "hutang_pinjaman": hutang, "rugi_dibawa": rugi_bawaan,
             "admin_ditahan": sum(b["bagian_admin"] for b in bulan if b["ditutup"])}
+
+
+def _kas_terpisah(conn, periode: str, saldo_total: int) -> Optional[dict]:
+    """Rincian saldo kas usaha di akhir periode: kas milik Pusat vs kas milik tiap wilayah (yang punya admin/pemegang kas,
+    mulai bagi hasil berlaku). Kas wilayah minus / pinjaman = piutang Pusat ke wilayah (bukan kas)."""
+    try:
+        wilayah = conn.execute("SELECT kode, nama FROM lokasi WHERE kode != 1 AND pj_kas IS NOT NULL AND pj_kas != '' "
+                               "ORDER BY kode").fetchall()
+    except sqlite3.OperationalError:
+        return None
+    rinci = []
+    for l in wilayah:
+        baris = [b for b in _bagi_hasil_wilayah(conn, l["kode"])["bulan"] if b["periode"] <= periode]
+        if not baris:
+            continue
+        b = baris[-1]
+        rinci.append({"lokasi": l["kode"], "nama": l["nama"], "kas": max(0, b["kas_akhir"]),
+                      "piutang": b["hutang_akhir"] + max(0, -b["kas_akhir"]), "ditutup": b["ditutup"]})
+    if not rinci:
+        return None
+    return {"kas_pusat": saldo_total - sum(r["kas"] for r in rinci), "wilayah": rinci,
+            "piutang_wilayah": sum(r["piutang"] for r in rinci)}
 
 
 def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
@@ -8214,11 +8280,25 @@ def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
     # Tanpa admin wilayah, uang lokasi ini dipegang Pusat sendiri: tidak ada yang perlu disetor (dan tidak ada bagi hasil).
     bh = _bagi_hasil_wilayah(conn, lokasi) if pj else None
     ditahan = bh["admin_ditahan"] if bh else 0
-    wajib = (_masuk_wilayah(conn, lokasi, dari, sampai_tutup) - diterima - ditahan) if pj else 0
+    cair = conn.execute("SELECT COALESCE(SUM(jumlah), 0) FROM pinjaman_wilayah WHERE lokasi = ? AND status = 'disetujui' "
+                        "AND tanggal_cair < ?", (lokasi, sampai_tutup)).fetchone()[0] if pj else 0
+    # Uang wilayah yang dipegang admin (di luar bagian admin sendiri; pinjaman cair diterima admin).
+    di_tangan = (masuk_total - diterima - ditahan + (conn.execute(
+        "SELECT COALESCE(SUM(jumlah), 0) FROM pinjaman_wilayah WHERE lokasi = ? AND status = 'disetujui'",
+        (lokasi,)).fetchone()[0])) if pj else 0
+    # Kas wilayah (milik wilayah) per buku terakhir yang ditutup. Bagian yang tidak dipegang admin ada di Pusat
+    # (titipan, mis. modal). Wajib setor = uang di tangan admin yang melebihi kas milik wilayah = hak Pusat.
+    tertutup = [b for b in bh["bulan"] if b["ditutup"]] if bh else []
+    kas_tutup = tertutup[-1]["kas_akhir"] if tertutup else 0
+    wajib = (_masuk_wilayah(conn, lokasi, dari, sampai_tutup) - diterima - ditahan + cair - kas_tutup) if pj else 0
     bln = sekarang.strftime("%Y-%m")
+    kas_wil = None
+    if bh and bh["bulan"]:
+        kas_wil = {"saldo": bh["kas_wilayah"], "dipegang_admin": di_tangan, "di_pusat": bh["kas_wilayah"] - di_tangan,
+                   "hutang": bh["hutang_pinjaman"], "rugi_dibawa": bh["rugi_dibawa"]}
     return {"lokasi": lokasi, "mulai": mulai, "tutup_terakhir": tutup, "admin_wilayah": pj,
-            "masuk_bulan_ini": _masuk_wilayah(conn, lokasi, f"{bln}-01", besok),
-            "di_tangan": (masuk_total - diterima) if pj else 0, "wajib_setor": max(0, wajib),
+            "masuk_bulan_ini": _masuk_wilayah(conn, lokasi, f"{bln}-01", besok), "kas": kas_wil,
+            "di_tangan": di_tangan, "wajib_setor": max(0, wajib),
             "menunggu": {"n": setor.get("menunggu", (0, 0))[0], "jumlah": setor.get("menunggu", (0, 0))[1]},
             "tanpa_bukti": setor.get("tanpa_bukti", (0, 0))[0], "diterima_total": diterima,
             "bagian_admin_ditahan": ditahan, "bagi_hasil": bh,
