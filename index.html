@@ -249,6 +249,15 @@ td,th{border-color:var(--md-outline-variant)!important}
 .blBox small{color:var(--md-on-surface-variant)}
 .plRow{border-bottom:1px solid var(--md-outline-variant);border-radius:0}.plRow:hover{background:rgba(23,29,24,.05)}
 .kuBayarForm{background:var(--md-c);border-radius:16px}
+.kuBayarForm{padding:10px 12px}
+.kuBayarForm input,.kuBayarForm select{min-width:0;padding:10px!important;font-size:var(--fs-sm)!important}
+.kuBayarForm small{color:var(--md-on-surface-variant);font-size:var(--fs-xs);font-weight:600}
+@media(max-width:640px){
+ .kuBayarForm{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .kuBayarForm>div:has(>select:only-of-type),.kuBayarForm>div:has(>input[type=file]){grid-column:1/-1}
+ .kuBayarForm>div:has(>button){grid-column:1/-1}.kuBayarForm button{width:100%;padding:12px!important}
+ .blSum{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 
 /* ===== Gerak Material You: state layer, ripple, tekan, dialog, konten masuk ===== */
 :root{--md-ease:cubic-bezier(.2,0,0,1);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
