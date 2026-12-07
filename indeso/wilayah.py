@@ -133,11 +133,20 @@ def wilayah_keuangan(request: Request, bulan: int = 12):
             "SELECT t.tanggal, t.jenis, k.nama AS kategori, t.jumlah, t.keterangan FROM transaksi t "
             "LEFT JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.status = 'aktif' AND t.lokasi = ? "
             "ORDER BY t.tanggal DESC, t.id DESC LIMIT 50", (kode,))]
+        # Pengeluaran yang dibayar Pusat lalu DIBEBANKAN ke wilayah ini (mis. bandwidth/Starlink): uangnya keluar dari kas
+        # Pusat, tapi mengurangi laba wilayah (bagi hasil). Aset dibebankan lewat penyusutan per bulan.
+        beban_pusat = [dict(r) for r in conn.execute(
+            "SELECT t.tanggal, k.nama AS kategori, t.jumlah, t.keterangan, COALESCE(k.umur_bulan, 0) > 0 AS aset FROM transaksi t "
+            "LEFT JOIN kategori_kas k ON k.id = t.kategori_id WHERE t.status = 'aktif' AND t.jenis = 'keluar' "
+            "AND t.lokasi IS NULL AND t.beban_lokasi = ? ORDER BY t.tanggal DESC, t.id DESC LIMIT 50", (kode,))]
+        bln = datetime.now().strftime("%Y-%m")
+        beban_pusat_bulan_ini = sum(x["jumlah"] for x in beban_pusat if x["tanggal"][:7] == bln and not x["aset"])
         kas = inti._posisi_kas_wilayah(conn, kode)
     kosong = {"n": 0, "ditagih": 0, "n_lunas": 0, "lunas": 0, "n_belum": 0, "belum": 0}
     per_bulan = [{**kosong, **tag.get(p, {}), "periode": p, "uang_masuk": masuk.get(p, 0)} for p in periode]
     return {"lokasi": lok, "per_bulan": per_bulan, "tunggakan": tunggakan,
-            "total_tunggakan": sum(x["jumlah"] for x in tunggakan), "transaksi": transaksi, "kas": kas}
+            "total_tunggakan": sum(x["jumlah"] for x in tunggakan), "transaksi": transaksi, "kas": kas,
+            "beban_pusat": beban_pusat, "beban_pusat_bulan_ini": beban_pusat_bulan_ini}
 
 
 # --- Kas wilayah: admin wilayah yang ditunjuk owner sebagai pemegang kas mencatat setoran ke Pusat (+ bukti) ---

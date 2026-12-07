@@ -5230,3 +5230,27 @@ def test_modal_wilayah_ubah_dan_top_up(siap):
     # catatan yang sudah dibatalkan tidak bisa diubah
     o.post(f"/api/kas-wilayah/modal/{mid}/batal", json={"alasan": "uji"})
     assert o.put(f"/api/kas-wilayah/modal/{mid}", json={"jumlah": 1, "tanggal": hari}).status_code == 404
+
+
+def test_wilayah_lihat_beban_dari_pusat(siap):
+    """Pengeluaran yang dibayar Pusat lalu dibebankan ke wilayah (mis. Starlink) tampil di halaman admin wilayah,
+    beserta total bulan ini; transaksi kas wilayah sendiri tetap terpisah. Wilayah lain tidak melihatnya."""
+    main, o, k, m = siap
+    from fastapi.testclient import TestClient
+    hari = datetime.now().strftime("%Y-%m-%d")
+    assert k.post("/api/lokasi", json={"nama": "Dempel"}).json()["kode"] == 2
+    assert k.post("/api/lokasi", json={"nama": "Soborejo"}).json()["kode"] == 3
+    o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    o.post("/api/akun", json={"username": "sari", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 3})
+    kel = next(x["id"] for x in o.get("/api/keuangan/kategori").json()["kategori"]
+               if x["jenis"] == "keluar" and x["pengaruh_laba"] and not x.get("khusus"))
+    assert o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel, "jumlah": 750000,
+                                                   "beban_lokasi": 2, "keterangan": "Starlink Dempel"}).status_code == 200
+    assert o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "keluar", "kategori_id": kel, "jumlah": 20000,
+                                                   "lokasi": 2, "keterangan": "Bensin"}).status_code == 200
+    w = TestClient(main.app); w.post("/api/login", json={"username": "dewi", "password": "wilayahpass1"})
+    d = w.get("/api/wilayah/keuangan").json()
+    assert [x["keterangan"] for x in d["beban_pusat"]] == ["Starlink Dempel"] and d["beban_pusat_bulan_ini"] == 750000
+    assert [x["keterangan"] for x in d["transaksi"]] == ["Bensin"]
+    s = TestClient(main.app); s.post("/api/login", json={"username": "sari", "password": "wilayahpass1"})
+    assert s.get("/api/wilayah/keuangan").json()["beban_pusat"] == []
