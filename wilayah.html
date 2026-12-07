@@ -281,7 +281,9 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
   <div class="muted" id="mdKosong" style="display:none">Belum ada modal bersama atau pinjaman untuk wilayah ini.</div>
   </div>
   <div class="ks" data-k="trx" style="display:none">
-  <p class="hint">Pemasukan dan pengeluaran yang dicatat atas nama kas wilayah Anda (di luar pembayaran tagihan).</p>
+  <p class="hint">Semua uang keluar-masuk yang berkaitan dengan wilayah Anda, di luar pembayaran tagihan pelanggan.</p>
+  <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇄</span>Dibayar Pusat untuk wilayah ini</div><span class="cardMeta" id="kBpMeta"></span></div>
+   <div class="cardBody"><p class="hint" style="margin-top:0">Pengeluaran yang dibayar dari kas Pusat lalu dibebankan ke wilayah Anda, mis. bandwidth/Starlink. Uangnya tidak keluar dari kas Anda, tetapi dihitung sebagai beban wilayah saat bagi hasil.</p><div id="kBp"></div></div></section>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇅</span>Transaksi Kas Wilayah</div><span class="cardMeta">50 terakhir</span></div><div class="cardBody" id="kTrx"></div></section>
   </div>
   <div class="note">Pembayaran tagihan dan transaksi dicatat oleh Pusat. Anda mencatat setoran ke Pusat dan pengajuan pinjaman.</div>
@@ -397,6 +399,7 @@ async function muatBeranda(){
  if(!D) return;
  try{ KAS=await api('/api/wilayah/kas',{cache:'no-store'}); }catch(e){ KAS=null; }
  try{ M=await api('/api/wilayah/material',{cache:'no-store'}); }catch(e){}
+ try{ K=await api('/api/wilayah/keuangan',{cache:'no-store'}); }catch(e){}
  const aktif=D.pelanggan.filter(p=>p.status==='aktif'), ditagih=aktif.filter(p=>p.tagihan_bulan_ini), lunas=ditagih.filter(p=>p.tagihan_bulan_ini==='lunas');
  const belum=ditagih.filter(p=>p.tagihan_bulan_ini==='belum'), tunggak=D.pelanggan.filter(p=>p.n_tunggak>0), totTunggak=tunggak.reduce((a,p)=>a+(p.tunggak||0),0);
  const pppoe=aktif.filter(p=>p.koneksi!=='ap'), offline=pppoe.filter(p=>!p.online);
@@ -421,14 +424,18 @@ async function muatBeranda(){
  if(P){
   const bh=P.bagi_hasil;
   $('hUang').innerHTML=kotak('','Uang masuk bulan ini',rp(P.masuk_bulan_ini),'Pembayaran tagihan & pemasukan wilayah di '+esc(namaBulan(D.periode))+'.')
-   +kotak('utama','Uang di tangan Anda',rp(P.di_tangan),'Uang wilayah yang Anda pegang dan belum diterima Pusat.')
+   +kotak('utama','Kas tersedia (di tangan Anda)',rp(P.di_tangan),'Uang wilayah yang Anda pegang dan belum diterima Pusat.')
    +kotak(P.wajib_setor>0?'awas':'','Wajib setor ke Pusat',rp(P.wajib_setor),P.tutup_terakhir?'Untuk buku s/d '+esc(namaBulan(P.tutup_terakhir))+'. Bulan berjalan disetor setelah bukunya ditutup.':'Belum ada buku yang ditutup Pusat.')
    +kotak('','Bagian Anda (bagi hasil)',rp(P.bagian_admin_ditahan),bh&&bh.bulan.length?bh.persen_admin+'% dari laba bersih wilayah, dari buku yang sudah ditutup. Boleh Anda simpan.':'Bagi hasil '+(bh?bh.persen_admin+'/'+bh.persen_pusat+' ':'')+'mulai Buku '+esc(namaBulan(bh?bh.mulai:''))+'.')
    +(bh&&bh.hutang_pinjaman?kotak('awas','Sisa pinjaman ke Pusat',rp(bh.hutang_pinjaman),'Dipotong otomatis dari laba bulan berikutnya sebelum dibagi.'):'')
+   +(K&&K.beban_pusat_bulan_ini?kotak('','Beban dibayar Pusat bulan ini',rp(K.beban_pusat_bulan_ini),'Mis. bandwidth/Starlink. Dihitung sebagai beban wilayah saat bagi hasil. Rinciannya di Keuangan → Transaksi.'):'')
    +(P.modal?kotak('','Modal Anda di wilayah',rp(P.modal.setor_admin),'Porsi '+String(P.modal.porsi_admin).replace('.',',')+'% dari modal '+rp(P.modal.target)+'.'):'');
   $('hUangKet').innerHTML=kalimatBh(bh);
  } else {
-  $('hUang').innerHTML=''; $('hUangKet').innerHTML='Kas wilayah ini dipegang langsung oleh Pusat (Anda belum ditunjuk sebagai pemegang kas). Anda tidak memegang uang wilayah, jadi tidak ada setoran.';
+  $('hUang').innerHTML=kotak('','Kas tersedia','dipegang Pusat','Anda belum ditunjuk sebagai pemegang kas wilayah, jadi uang tagihan wilayah langsung masuk ke Pusat.')
+   +(K?kotak('','Uang masuk bulan ini',rp((K.per_bulan[0]||{}).uang_masuk),'Pembayaran tagihan wilayah di '+esc(namaBulan(D.periode))+'.'):'')
+   +(K&&K.beban_pusat_bulan_ini?kotak('','Beban dibayar Pusat bulan ini',rp(K.beban_pusat_bulan_ini),'Mis. bandwidth/Starlink, dibebankan ke wilayah ini.'):'');
+  $('hUangKet').innerHTML='Bila Anda seharusnya memegang kas wilayah, minta owner menunjuk akun Anda sebagai <b>pemegang kas</b> di Pelanggan → Lokasi.';
  }
 
 }
@@ -471,6 +478,9 @@ async function muatKeuangan(){
   <div style="text-align:right;flex:none"><div class="amt" style="color:#0b7a3b">${rp(x.uang_masuk)}</div><div class="plSub">uang masuk</div></div></div>`; }).join('')
   :'<div class="muted">Belum ada tagihan untuk wilayah ini.</div>';
  $('kTunggakList').innerHTML=K.tunggakan.length?K.tunggakan.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.nama)}</div><div class="plSub">${esc(t.id_pelanggan||'')} · ${esc(t.username)} · ${t.n} bulan sejak ${namaBulan(t.sejak)}</div></div><div class="amt" style="color:#b42318">${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Tidak ada tunggakan.</div>';
+ const bp=K.beban_pusat||[];
+ $('kBpMeta').textContent=K.beban_pusat_bulan_ini?'bulan ini '+rp(K.beban_pusat_bulan_ini):'';
+ $('kBp').innerHTML=bp.length?bp.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.kategori||'Pengeluaran')}</div><div class="plSub">${esc(t.tanggal)}${t.keterangan?' · '+esc(t.keterangan):''}${t.aset?' · aset, dibebankan lewat penyusutan per bulan':''}</div></div><div class="amt" style="color:#b42318">−${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Belum ada pengeluaran Pusat yang dibebankan ke wilayah ini.</div>';
  $('kTrx').innerHTML=K.transaksi.length?K.transaksi.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.kategori||'Transaksi')}</div><div class="plSub">${esc(t.tanggal)}${t.keterangan?' · '+esc(t.keterangan):''}</div></div><div class="amt" style="color:${t.jenis==='masuk'?'#0b7a3b':'#b42318'}">${t.jenis==='masuk'?'+':'−'}${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Belum ada transaksi kas wilayah.</div>';
 }
 // ===== Setor ke Pusat (hanya admin wilayah pemegang kas) =====
