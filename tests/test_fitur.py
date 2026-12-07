@@ -5198,3 +5198,35 @@ def test_modal_wilayah_dan_aset_disusutkan(siap):
     assert o.post(f"/api/kas-wilayah/modal/{mid}/batal", json={"alasan": "salah jumlah"}).status_code == 200
     assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["modal_masuk"] == r0["modal_masuk"]
     assert wil()["modal"]["setor_admin"] == 0
+
+
+def test_modal_wilayah_ubah_dan_top_up(siap):
+    """Modal wilayah: total & porsi bisa diubah kapan saja (mis. modal ditambah), catatan setoran yang salah bisa dibetulkan
+    (setoran admin ikut membetulkan kas masuknya di Keuangan), top up = catatan setoran berikutnya."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    assert k.post("/api/lokasi", json={"nama": "Dempel"}).json()["kode"] == 2
+    o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    o.put("/api/lokasi/2/pj-kas", json={"username": "dewi"})
+    wil = lambda: {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}[2]["modal"]
+    o.put("/api/kas-wilayah/2/modal", json={"target": 3000000, "porsi_admin": 33})
+    r0 = o.get(f"/api/keuangan/ringkasan?periode={per}").json()["modal_masuk"]
+    mid = o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "admin", "jumlah": 900000, "tanggal": hari}).json()["id"]
+    # salah ketik 900rb -> seharusnya 990rb: dibetulkan, kas masuk di Keuangan ikut
+    assert k.put(f"/api/kas-wilayah/modal/{mid}", json={"jumlah": 990000, "tanggal": hari}).status_code == 403
+    assert o.put(f"/api/kas-wilayah/modal/{mid}", json={"jumlah": 990000, "tanggal": hari, "keterangan": "tunai"}).status_code == 200
+    assert wil()["setor_admin"] == 990000
+    assert o.get(f"/api/keuangan/ringkasan?periode={per}").json()["modal_masuk"] == r0 + 990000
+    # top up dana Pusat bertahap
+    for j in (500000, 700000):
+        o.post("/api/kas-wilayah/2/modal/setor", json={"pihak": "pusat", "jumlah": j, "tanggal": hari})
+    assert wil()["setor_pusat"] == 1200000
+    # total modal ditambah jadi 4 juta (porsi tetap): target tiap pihak ikut berubah, setoran tidak berubah
+    assert o.put("/api/kas-wilayah/2/modal", json={"target": 4000000, "porsi_admin": 33}).status_code == 200
+    md = wil()
+    assert md["target"] == 4000000 and md["target_admin"] == 1320000 and md["target_pusat"] == 2680000
+    assert md["setor_admin"] == 990000 and md["terkumpul"] == 2190000
+    # catatan yang sudah dibatalkan tidak bisa diubah
+    o.post(f"/api/kas-wilayah/modal/{mid}/batal", json={"alasan": "uji"})
+    assert o.put(f"/api/kas-wilayah/modal/{mid}", json={"jumlah": 1, "tanggal": hari}).status_code == 404
