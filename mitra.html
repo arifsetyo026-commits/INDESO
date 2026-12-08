@@ -196,7 +196,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
   <div class="btns"><button class="btn go" id="ksBtn" onclick="kirimSetor()">Kirim setoran</button></div><div class="msg" id="ksMsg"></div>
   <div class="nav" style="margin-top:16px"><b>Riwayat setoran</b></div><div id="ksList"></div>
   <div class="nav" style="margin-top:16px"><b>Pinjaman dari Pusat</b></div>
-  <div class="note" style="margin-top:0">Bila kas wilayah tidak cukup menutup beban (mis. bulan rugi), ajukan pinjaman ke Pusat. Dikembalikan otomatis dari laba wilayah mulai bulan berikutnya, sebelum laba dibagi.</div>
+  <div class="note" style="margin-top:0">Kas wilayah terpisah dari kas Pusat. Bila Anda butuh uang tunai dan kas wilayah tidak cukup, ajukan pinjaman ke Pusat. Dikembalikan otomatis dari kas wilayah saat buku ditutup. Yang dibayar Pusat untuk wilayah memotong kas wilayah; bila kurang, otomatis jadi pinjaman.</div>
   <label>Jumlah pinjaman (Rp)</label><input id="pjJml" inputmode="numeric">
   <label>Untuk keperluan apa</label><input id="pjAlasan" maxlength="300" placeholder="mis. bayar bandwidth, kas minus">
   <div class="btns"><button class="btn go" id="pjBtn" onclick="ajukanPinjaman()">Ajukan pinjaman</button></div><div class="msg" id="pjMsg"></div>
@@ -335,21 +335,33 @@ const KS_STATUS={tanpa_bukti:'<span class="chip warn">Belum ada bukti</span>',me
 function htmlBagiHasil(bh,rpF,namaF){
  if(!bh) return '';
  const pa=bh.persen_admin, pp=bh.persen_pusat;
- if(!bh.bulan.length) return `<div style="font-size:12px;color:#6e8177;margin-top:6px">Bagi hasil laba bersih (${pa}% admin wilayah / ${pp}% Pusat) mulai berlaku <b>Buku ${esc(namaF(bh.mulai))}</b>. Sebelum itu seluruh kas wilayah disetor ke Pusat.</div>`;
+ if(!bh.bulan.length) return `<div style="font-size:12px;color:#6e8177;margin-top:6px">Bagi hasil laba bersih (${pa}% admin wilayah / ${pp}% Pusat) dan kas wilayah terpisah mulai berlaku <b>Buku ${esc(namaF(bh.mulai))}</b>. Sebelum itu seluruh kas wilayah disetor ke Pusat.</div>`;
  const brs=(t,v,o)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;${o&&o.tebal?'font-weight:800;':''}"><span style="min-width:0;color:${o&&o.redup?'#6e8177':'inherit'}">${t}</span><span style="flex:none;white-space:nowrap;color:${o&&o.warna||'inherit'}">${v}</span></div>`;
+ const judul=t=>`<div style="font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6e8177;margin-top:8px">${t}</div>`;
  return bh.bulan.slice(-3).reverse().map(b=>`<div style="border:1px solid #dce8df;border-radius:12px;padding:10px 12px;margin-top:8px;background:#fbfdfb">
   <div style="display:flex;justify-content:space-between;gap:8px;font-weight:800;font-size:13px"><span>Buku ${esc(namaF(b.periode))}</span><span style="font-size:11px;color:${b.ditutup?'#0b7a3b':'#8a5a00'}">${b.ditutup?'✓ ditutup':'berjalan · perkiraan'}</span></div>
-  <div style="font-size:13px;margin-top:6px">
+  <div style="font-size:13px;margin-top:2px">${judul('Laba wilayah')}
   ${brs('Pendapatan wilayah',rpF(b.pendapatan))}${brs('− Beban dari kas wilayah',rpF(b.beban_kas_wilayah),{redup:1})}
-  ${brs('= Uang kas operasional',rpF(b.kas_operasional),{tebal:1})}
-  ${brs('− Komisi mitra (dibayar Pusat)',rpF(b.komisi_mitra),{redup:1})}${brs('− Material dari Pusat',rpF(b.material),{redup:1})}
-  ${brs('− Beban lain dari Pusat (bandwidth, dll)',rpF(b.beban_pusat),{redup:1})}
-  ${b.pengembalian_pinjaman?brs('− Pengembalian pinjaman Pusat',rpF(b.pengembalian_pinjaman),{redup:1}):''}
-  ${brs(b.rugi?'= Rugi':'= Laba bersih',rpF(b.rugi?b.laba_operasional:b.laba_bersih),{tebal:1,warna:b.rugi?'#b42318':'#0b7a3b'})}
-  ${brs(`Bagian admin wilayah ${pa}% (ditahan wilayah)`,rpF(b.bagian_admin),{warna:'#2f7d0a'})}${brs(`Bagian Pusat ${pp}%`,rpF(b.bagian_pusat))}
-  ${brs('Disetor ke Pusat untuk buku ini',rpF(Math.max(0,b.setor_bulan_ini)),{tebal:1,warna:'#123c6b'})}</div>
-  ${b.rugi?'<div style="font-size:12px;color:#b42318;margin-top:4px">Rugi: bagian admin Rp0. Bila kas wilayah tidak cukup menutup beban, ajukan pinjaman ke Pusat (dikembalikan dari laba bulan berikutnya).</div>':''}</div>`).join('')
-  +(bh.hutang_pinjaman?`<div style="font-size:12px;color:#b45309;margin-top:6px">Sisa pinjaman ke Pusat: <b>${rpF(bh.hutang_pinjaman)}</b> (dikembalikan sebelum laba dibagi).</div>`:'');
+  ${b.komisi_mitra?brs('− Komisi mitra (dibayar Pusat)',rpF(b.komisi_mitra),{redup:1}):''}${b.material?brs('− Material dari Pusat',rpF(b.material),{redup:1}):''}
+  ${brs('− Beban dibayar Pusat (bandwidth, dll)',rpF(b.beban_pusat),{redup:1})}
+  ${b.penyusutan_aset?brs('− Penyusutan aset wilayah',rpF(b.penyusutan_aset),{redup:1}):''}
+  ${b.rugi_ditutup?brs('− Menutup rugi bulan sebelumnya',rpF(b.rugi_ditutup),{redup:1}):''}
+  ${brs(b.rugi?'= Rugi':'= Laba bersih dibagi',rpF(b.rugi?b.laba_operasional:b.laba_bersih),{tebal:1,warna:b.rugi?'#b42318':'#0b7a3b'})}
+  ${brs(`Bagian admin wilayah ${pa}%`,rpF(b.bagian_admin),{warna:'#2f7d0a'})}${brs(`Bagian Pusat ${pp}%`,rpF(b.bagian_pusat))}
+  ${judul('Kas wilayah')}
+  ${brs('Kas awal bulan',rpF(b.kas_awal))}
+  ${brs('+ Tagihan lunas & transaksi kas wilayah',rpF(b.pendapatan_tagihan+b.kas_trx),{redup:1})}
+  ${b.modal_masuk?brs('+ Modal masuk',rpF(b.modal_masuk),{redup:1}):''}${b.pinjaman_cair?brs('+ Pinjaman dari Pusat cair',rpF(b.pinjaman_cair),{redup:1}):''}
+  ${brs('− Dibayar Pusat untuk wilayah (potong kas wilayah)',rpF(b.dibayar_pusat),{redup:1})}
+  ${brs((b.ditutup?'':'(saat tutup buku) ')+'− Bagian admin & bagian Pusat',rpF(b.bagian_admin+b.bagian_pusat),{redup:1})}
+  ${b.pengembalian_pinjaman?brs('− Pengembalian pinjaman ke Pusat',rpF(b.pengembalian_pinjaman),{redup:1}):''}
+  ${b.pinjaman_otomatis?brs('+ Kekurangan jadi pinjaman dari Pusat',rpF(b.pinjaman_otomatis),{warna:'#b45309'}):''}
+  ${brs(b.ditutup?'= Kas akhir bulan':'= Kas saat ini',rpF(b.kas_akhir),{tebal:1,warna:b.kas_akhir<0?'#b42318':'#123c6b'})}
+  ${brs('Diserahkan ke Pusat untuk buku ini',rpF(b.setor_bulan_ini),{redup:1})}</div>
+  ${b.rugi?`<div style="font-size:12px;color:#b42318;margin-top:4px">Rugi: bagian admin Rp0. Rugi ${rpF(-b.laba_operasional)} dibawa ke bulan berikutnya, ditutup dulu dari laba sebelum dibagi.</div>`:''}
+  ${!b.ditutup&&b.kas_akhir-b.bagian_admin-b.bagian_pusat<0?`<div style="font-size:12px;color:#b45309;margin-top:4px">Kas wilayah tidak cukup: bila sampai buku ditutup masih kurang, kekurangannya otomatis menjadi pinjaman wilayah ke Pusat.</div>`:''}</div>`).join('')
+  +(bh.hutang_pinjaman?`<div style="font-size:12px;color:#b45309;margin-top:6px">Sisa pinjaman wilayah ke Pusat: <b>${rpF(bh.hutang_pinjaman)}</b> (dikembalikan dari kas wilayah saat buku ditutup).</div>`:'')
+  +(bh.rugi_dibawa?`<div style="font-size:12px;color:#b42318;margin-top:4px">Rugi yang belum tertutup: <b>${rpF(bh.rugi_dibawa)}</b> (ditutup dari laba bulan berikutnya sebelum dibagi).</div>`:'');
 }
 async function muatKas(){
  try{ const r=await fetch('/api/mitra/kas',{cache:'no-store'}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
@@ -373,7 +385,7 @@ const PJ_CHIP={menunggu:'<span class="chip warn">Menunggu Pusat</span>',disetuju
 async function ajukanPinjaman(){
  const m=$('pjMsg'), body={jumlah:Number($('pjJml').value.replace(/\D/g,'')),alasan:$('pjAlasan').value.trim()}; m.style.color='#b42318';
  if(!(body.jumlah>0)){ m.textContent='Isi jumlah pinjaman.'; return; } if(body.alasan.length<5){ m.textContent='Tuliskan keperluan pinjaman.'; return; }
- if(!confirm('Ajukan pinjaman '+rp(body.jumlah)+' ke Pusat? Dikembalikan dari laba wilayah bulan berikutnya.')) return;
+ if(!confirm('Ajukan pinjaman '+rp(body.jumlah)+' ke Pusat? Dikembalikan dari kas wilayah saat buku ditutup.')) return;
  try{ const r=await fetch('/api/mitra/pinjaman',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||('HTTP '+r.status));
   m.style.color='#0b7a3b'; m.textContent='Pengajuan #PJ'+d.id+' terkirim ke Pusat.'; $('pjJml').value=''; $('pjAlasan').value=''; await muatKas(); }
  catch(e){ m.textContent='Gagal: '+e.message; }
