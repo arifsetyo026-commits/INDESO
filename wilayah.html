@@ -286,7 +286,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
    <div class="cardBody"><p class="hint" style="margin-top:0">Pengeluaran yang dibayar dari kas Pusat lalu dibebankan ke wilayah Anda, mis. bandwidth/Starlink. Uangnya tidak keluar dari kas Anda, tetapi dihitung sebagai beban wilayah saat bagi hasil.</p><div id="kBp"></div></div></section>
   <section class="card"><div class="cardHead"><div class="cardTitle"><span class="titleIcon">⇅</span>Transaksi Kas Wilayah</div><span class="cardMeta">50 terakhir</span></div><div class="cardBody" id="kTrx"></div></section>
   </div>
-  <div class="note">Pembayaran tagihan dan transaksi dicatat oleh Pusat. Anda mencatat setoran ke Pusat dan pengajuan pinjaman.</div>
+  <div class="note">Pembayaran tunai yang Anda terima langsung dicatat lewat tombol <b>Terima bayar</b> (di daftar pelanggan atau tunggakan). Pembayaran QRIS/transfer ke rekening Pusat dicatat Pusat. Anda juga mencatat setoran ke Pusat dan pengajuan pinjaman.</div>
  </div>
 </main>
 <nav class="botNav" aria-label="Menu">
@@ -361,7 +361,7 @@ function render(){
   return `<div class="blRow"><div class="info"><div class="plName">${esc(p.nama)}</div>
    <div class="plSub">${esc(p.id_pelanggan||'')} · ${u} · ${esc(p.paket||'tanpa paket')}${p.alamat?' · '+esc(p.alamat):''}</div>
    <div class="chips">${chip.join('')}</div></div>
-   ${bisaHapus?`<button class="btnS" onclick="hapus('${u}')">Hapus</button>`:''}</div>`;
+   <div style="display:flex;flex-direction:column;gap:6px;flex:none">${D.pemegang_kas&&p.n_tunggak>0?`<button class="btnS go" onclick="bukaBayar('${u}')">Terima bayar</button>`:''}${bisaHapus?`<button class="btnS" onclick="hapus('${u}')">Hapus</button>`:''}</div></div>`;
  }).join('');
 }
 function cariPel(u){ return D.pelanggan.find(p=>p.username===u)||{nama:u}; }
@@ -424,7 +424,7 @@ async function muatBeranda(){
  if(P){
   const bh=P.bagi_hasil;
   $('hUang').innerHTML=kotak('','Uang masuk bulan ini',rp(P.masuk_bulan_ini),'Pembayaran tagihan & pemasukan wilayah di '+esc(namaBulan(D.periode))+'.')
-   +(P.kas?kotak(P.kas.saldo<0?'awas':'utama','Kas wilayah',rp(P.kas.saldo),'Milik wilayah, terpisah dari kas Pusat. Dipegang Anda '+rp(P.di_tangan)+(P.kas.di_pusat>0?', dititipkan di Pusat '+rp(P.kas.di_pusat)+' (mis. modal)':P.kas.di_pusat<0?', termasuk '+rp(-P.kas.di_pusat)+' hak Pusat yang belum disetor':'')+'.')
+   +(P.kas?kotak(P.kas.saldo<0?'awas':'utama','Kas wilayah',rp(P.kas.saldo),'Milik wilayah, terpisah dari kas Pusat. Dipegang Anda '+rp(Math.max(0,P.di_tangan))+(P.kas.di_pusat>0?', dititipkan di Pusat '+rp(P.kas.di_pusat)+' (mis. modal)':P.kas.di_pusat<0?', termasuk '+rp(-P.kas.di_pusat)+' hak Pusat yang belum disetor':'')+'.')
      :kotak('utama','Kas tersedia (di tangan Anda)',rp(P.di_tangan),'Uang wilayah yang Anda pegang dan belum diterima Pusat.'))
    +kotak(P.wajib_setor>0?'awas':'','Wajib setor ke Pusat',rp(P.wajib_setor),P.tutup_terakhir?'Untuk buku s/d '+esc(namaBulan(P.tutup_terakhir))+'. Bulan berjalan disetor setelah bukunya ditutup.':'Belum ada buku yang ditutup Pusat.')
    +kotak('','Bagian Anda (bagi hasil)',rp(P.bagian_admin_ditahan),bh&&bh.bulan.length?bh.persen_admin+'% dari laba bersih wilayah, dari buku yang sudah ditutup. Boleh Anda simpan.':'Bagi hasil '+(bh?bh.persen_admin+'/'+bh.persen_pusat+' ':'')+'mulai Buku '+esc(namaBulan(bh?bh.mulai:''))+'.')
@@ -490,7 +490,7 @@ async function muatKeuangan(){
   <div style="background:var(--md-c);border-radius:99px;height:6px;margin-top:6px"><div style="width:${persen}%;height:6px;border-radius:99px;background:var(--md-primary)"></div></div></div>
   <div style="text-align:right;flex:none"><div class="amt" style="color:#0b7a3b">${rp(x.uang_masuk)}</div><div class="plSub">uang masuk</div></div></div>`; }).join('')
   :'<div class="muted">Belum ada tagihan untuk wilayah ini.</div>';
- $('kTunggakList').innerHTML=K.tunggakan.length?K.tunggakan.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.nama)}</div><div class="plSub">${esc(t.id_pelanggan||'')} · ${esc(t.username)} · ${t.n} bulan sejak ${namaBulan(t.sejak)}</div></div><div class="amt" style="color:#b42318">${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Tidak ada tunggakan.</div>';
+ $('kTunggakList').innerHTML=K.tunggakan.length?K.tunggakan.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.nama)}</div><div class="plSub">${esc(t.id_pelanggan||'')} · ${esc(t.username)} · ${t.n} bulan sejak ${namaBulan(t.sejak)}</div></div><div style="text-align:right;flex:none"><div class="amt" style="color:#b42318">${rp(t.jumlah)}</div>${D&&D.pemegang_kas?`<button class="btnS go" style="margin-top:6px" onclick="bukaBayar('${esc(t.username)}')">Terima bayar</button>`:''}</div></div>`).join(''):'<div class="muted">Tidak ada tunggakan.</div>';
  const bp=K.beban_pusat||[];
  $('kBpMeta').textContent=K.beban_pusat_bulan_ini?'bulan ini '+rp(K.beban_pusat_bulan_ini):'';
  $('kBp').innerHTML=bp.length?bp.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(t.kategori||'Pengeluaran')}</div><div class="plSub">${esc(t.tanggal)}${t.keterangan?' · '+esc(t.keterangan):''}${t.aset?' · aset, dibebankan lewat penyusutan per bulan':''}</div></div><div class="amt" style="color:#b42318">−${rp(t.jumlah)}</div></div>`).join(''):'<div class="muted">Belum ada pengeluaran Pusat yang dibebankan ke wilayah ini.</div>';
@@ -640,5 +640,49 @@ api('/api/wilayah/material',{cache:'no-store'}).then(x=>{ M=x; $('nbMatN').textC
   setTimeout(()=>{ if(el.classList.contains('tutup')) el.classList.remove('show','tutup'); },160);
  };
 })();
+</script>
+<div id="byOv" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:60;align-items:flex-end;justify-content:center" onclick="if(event.target===this)tutupBayar()">
+ <div style="background:var(--md-surface,#f6fbf3);width:100%;max-width:520px;border-radius:28px 28px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto;box-shadow:0 -6px 24px rgba(0,0,0,.18)" id="byIsi"></div>
+</div>
+<script>
+// ===== Admin pemegang kas mencatat pembayaran TUNAI yang ia terima =====
+let BY=null;
+async function bukaBayar(u){
+ try{ BY=await api('/api/wilayah/pelanggan/'+encodeURIComponent(u)+'/tagihan',{cache:'no-store'}); }catch(e){ pesan('Gagal: '+e.message); return; }
+ gambarBayar(); $('byOv').style.display='flex';
+}
+function tutupBayar(){ $('byOv').style.display='none'; BY=null; }
+function totalBayar(){ const n=[...document.querySelectorAll('.byCek:checked')].reduce((a,c)=>a+Number(c.dataset.j),0); $('byTotal').textContent=rp(n); $('bySimpan').disabled=!n; }
+function gambarBayar(){
+ const hari=new Date().toLocaleDateString('sv-SE'), min=new Date(Date.now()-7*864e5).toLocaleDateString('sv-SE');
+ const sudah=BY.dicatat_hari_ini.map(t=>`<div class="blRow"><div class="info"><div class="plName">${esc(namaBulan(t.periode))} · ${rp(t.jumlah)} <span class="chip ok">Lunas</span></div><div class="plSub">dicatat hari ini oleh Anda</div></div><button class="btnS" onclick="batalBayar(${t.id})">Batalkan</button></div>`).join('');
+ $('byIsi').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">Terima bayar tunai</b><button class="btnS" onclick="tutupBayar()">Tutup</button></div>
+  <div class="plSub" style="margin:4px 0 10px">${esc(BY.nama||BY.username)} · ${esc(BY.username)}</div>
+  ${BY.belum.length?`<div class="plSub">Centang bulan yang dibayar:</div>`+BY.belum.map(t=>`<label class="blRow" style="cursor:pointer"><div class="info"><div class="plName">${esc(namaBulan(t.periode))}</div><div class="plSub">jatuh tempo ${esc(t.jatuh_tempo||'-')}</div></div><div style="display:flex;align-items:center;gap:10px"><span class="amt">${rp(t.jumlah)}</span><input type="checkbox" class="byCek" data-id="${t.id}" data-j="${t.jumlah}" checked onchange="totalBayar()" style="width:22px;height:22px"></div></label>`).join('')
+   +`<div style="display:flex;gap:10px;align-items:end;margin-top:10px;flex-wrap:wrap"><div style="flex:1;min-width:140px"><small>Tanggal uang diterima</small><input type="date" id="byTgl" value="${hari}" min="${min}" max="${hari}" style="width:100%"></div>
+    <div style="text-align:right"><small>Total diterima</small><div style="font-size:22px;font-weight:800;color:#0b7a3b" id="byTotal"></div></div></div>
+    <div class="plSub" style="margin-top:8px">Uang tunai ini Anda pegang dan masuk ke <b>wajib setor</b> wilayah. Pusat langsung dikabari. Bila pelanggan sedang diisolir, isolirnya dibuka otomatis.</div>
+    <button class="btnS go" id="bySimpan" style="width:100%;margin-top:12px;padding:14px;font-size:16px" onclick="simpanBayar()">Simpan, uang sudah saya terima</button>`
+   :'<div class="muted">Tidak ada tagihan yang belum dibayar.</div>'}
+  ${sudah?`<div class="plSub" style="margin-top:14px">Salah catat? Pembayaran yang Anda catat hari ini bisa dibatalkan:</div>`+sudah:''}`;
+ if(BY.belum.length) totalBayar();
+}
+async function simpanBayar(){
+ const ids=[...document.querySelectorAll('.byCek:checked')].map(c=>Number(c.dataset.id)); if(!ids.length) return;
+ const b=$('bySimpan'), tot=$('byTotal').textContent;
+ if(!confirm('Catat pembayaran tunai '+tot+' dari '+(BY.nama||BY.username)+'? Pastikan uangnya sudah Anda terima.')) return;
+ b.disabled=true;
+ try{ const r=await api('/api/wilayah/tagihan/bayar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tagihan_ids:ids,tanggal:$('byTgl').value})});
+  pesan('Pembayaran '+rp(r.jumlah)+' tercatat'+(r.buka_isolir?', isolir sedang dibuka.':'.'),true);
+  BY=await api('/api/wilayah/pelanggan/'+encodeURIComponent(BY.username)+'/tagihan',{cache:'no-store'}); gambarBayar(); muat();
+  if(TAB==='keu') muatKeuangan(); }
+ catch(e){ alert('Gagal: '+e.message); b.disabled=false; }
+}
+async function batalBayar(id){
+ const alasan=prompt('Alasan pembatalan (mis. salah pilih pelanggan):'); if(!alasan) return;
+ try{ await api('/api/wilayah/tagihan/'+id+'/batal-bayar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alasan})});
+  BY=await api('/api/wilayah/pelanggan/'+encodeURIComponent(BY.username)+'/tagihan',{cache:'no-store'}); gambarBayar(); muat(); if(TAB==='keu') muatKeuangan(); }
+ catch(e){ alert('Gagal: '+e.message); }
+}
 </script>
 </body></html>

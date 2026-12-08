@@ -276,9 +276,11 @@ def konfirmasi_periksa(kid: int, d: PeriksaKonfirmasiIn, request: Request):
                 raise HTTPException(status_code=400, detail="Tanggal bayar tidak boleh di masa depan.")
             inti._wajib_buku_terbuka(conn, tanggal)
             for tid in json.loads(k["tagihan_ids"]):
-                # lokasi_kas = 0: uangnya masuk rekening/QRIS Pusat, tidak menambah wajib setor admin wilayah.
+                # Uangnya masuk rekening/QRIS Pusat (uang_di = pusat): tidak menambah wajib setor admin wilayah, tapi
+                # pendapatannya tetap milik lokasi pelanggan (laba & kas wilayah, dititipkan di Pusat).
                 cur = conn.execute("UPDATE tagihan SET status='lunas', tgl_bayar=?, metode_bayar=?, lunas_oleh=?, lunas_pada=?, "
-                                   "lokasi_kas=0, catatan=TRIM(COALESCE(catatan || '; ', '') || ?) "
+                                   "lokasi_kas=(SELECT COALESCE(p.lokasi, 1) FROM pelanggan p WHERE p.username = tagihan.username), "
+                                   "uang_di='pusat', catatan=TRIM(COALESCE(catatan || '; ', '') || ?) "
                                    "WHERE id=? AND status != 'lunas'",
                                    (tanggal, d.metode, inti._oleh(request), sekarang, f"konfirmasi #K{kid}", tid))
                 (lunas if cur.rowcount else sudah).append(tid)
