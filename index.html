@@ -706,7 +706,13 @@ function tampilBl(v){
 }
 // ===== Tunggakan: semua tagihan belum lunas lintas bulan, per pelanggan =====
 const KEL_TG={belum_jatuh_tempo:['Belum jatuh tempo','#5f7669'],'1_30':['Telat 1–30 hari','#b45309'],'31_60':['Telat 31–60 hari','#c2410c'],'60_lebih':['Telat > 60 hari','#b42318']};
+// Pelanggan wilayah yang punya admin pemegang kas: catat siapa yang memegang uangnya (pendapatan tetap milik wilayah).
+function htmlDiterima(lok,id){
+ const l=(bl.lokasiDaftar||[]).find(x=>x.kode===(lok||1)); if(!l||!l.pj_kas||l.kode===1) return '';
+ return `<div><small>Uang diterima oleh</small><select id="${id}"><option value="">Otomatis (tunai → admin, transfer/QRIS → Pusat)</option><option value="pusat">Pusat (rekening/QRIS/di kantor)</option><option value="wilayah">Admin ${esc(l.nama)} (${esc(l.pj_kas)})</option></select></div>`;
+}
 async function muatTunggakan(diam){
+ if(!bl.lokasiDaftar){ try{ const r=await fetch('/api/lokasi'); bl.lokasiDaftar=r.ok?(await r.json()).lokasi:[]; }catch(e){ bl.lokasiDaftar=[]; } }
  const el=$('blTunggakan'); if(!diam) el.innerHTML='<div class="muted">Memuat…</div>';
  try{ const r=await fetch('/api/tagihan/tunggakan',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); bl.tg=await r.json(); renderTunggakan(); }
  catch(e){ el.innerHTML='<div class="muted">Gagal memuat tunggakan: '+esc(e.message)+'</div>'; }
@@ -765,7 +771,7 @@ function renderTunggakan(dariCari){
  const isi=rows.map(g=>{
   const [lbl,w]=KEL_TG[g.kelompok], buka=bl.tgBuka===g.username;
   const umur=g.hari_telat>0?`<span class="chip" style="background:#fff4e5;color:${w}">telat ${g.hari_telat} hari</span>`:'<span class="chip off">belum jatuh tempo</span>';
-  const rinci=buka?'<div style="margin-top:8px;border-top:1px dashed var(--line);padding-top:6px">'+g.tagihan.map(t=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0"><div><div class="plName">${esc(namaPeriode(t.periode))}</div><div class="plSub">jatuh tempo ${tglPendek(t.jatuh_tempo)}${t.hari_telat>0?' · telat '+t.hari_telat+' hari':''}</div></div><div class="blKanan"><div class="blAmt">${rp(t.jumlah)}</div>${bl.bayar===t.id?'':`<button class="btnS go" style="margin-top:4px" onclick="bl.bayar=${t.id};renderTunggakan()">Tandai lunas</button>`}</div></div>${bl.bayar===t.id?`<div class="kuBayarForm" style="margin:0 0 8px"><div><small>Tanggal uang diterima</small><input type="date" id="tgTgl" value="${hariIni}" max="${hariIni}"></div><div><small>Metode</small><select id="tgMetode"><option value="tunai">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS / e-wallet</option><option value="lainnya">Lainnya</option></select></div><div><small>&nbsp;</small><button class="btnS go" onclick="lunasTunggakan(${t.id})">Simpan lunas</button></div></div>`:''}`).join('')+'</div>':'';
+  const rinci=buka?'<div style="margin-top:8px;border-top:1px dashed var(--line);padding-top:6px">'+g.tagihan.map(t=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0"><div><div class="plName">${esc(namaPeriode(t.periode))}</div><div class="plSub">jatuh tempo ${tglPendek(t.jatuh_tempo)}${t.hari_telat>0?' · telat '+t.hari_telat+' hari':''}</div></div><div class="blKanan"><div class="blAmt">${rp(t.jumlah)}</div>${bl.bayar===t.id?'':`<button class="btnS go" style="margin-top:4px" onclick="bl.bayar=${t.id};renderTunggakan()">Tandai lunas</button>`}</div></div>${bl.bayar===t.id?`<div class="kuBayarForm" style="margin:0 0 8px"><div><small>Tanggal uang diterima</small><input type="date" id="tgTgl" value="${hariIni}" max="${hariIni}"></div><div><small>Metode</small><select id="tgMetode"><option value="tunai">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS / e-wallet</option><option value="lainnya">Lainnya</option></select></div>${htmlDiterima(g.lokasi,'tgDiterima')}<div><small>&nbsp;</small><button class="btnS go" onclick="lunasTunggakan(${t.id})">Simpan lunas</button></div></div>`:''}`).join('')+'</div>':'';
   return `<div class="blRow" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;cursor:pointer" onclick="bl.tgBuka=bl.tgBuka===${jsq(g.username)}?null:${jsq(g.username)};bl.bayar=null;renderTunggakan()"><div><div class="plName">${esc(g.nama)}</div><div class="plSub">${esc(g.username)}${g.paket?' · '+esc(g.paket):''} · ${g.bulan} bulan${g.no_hp?'':' · <span style="color:#b45309">tanpa nomor HP</span>'}${g.diingatkan?' · diingatkan '+teksSejak(g.diingatkan):''}</div><div class="plSub">${esc(g.tagihan.map(t=>namaPeriode(t.periode)).join(', '))}</div></div><div class="blKanan"><div class="blAmt" style="color:${w}">${rp(g.total)}</div><div class="blAksi">${g.isolir?'<span class="chip bad">ISOLIR</span>':''}${g.status_pelanggan==='berhenti'?'<span class="chip off">Berhenti</span>':''}${umur}</div></div></div>
    <div class="blAksi" style="justify-content:flex-start"><button class="btnS" onclick="ingatkanTunggakanWA(${jsq(g.username)})">Ingatkan WA</button><button class="btnS" onclick="bl.tgBuka=bl.tgBuka===${jsq(g.username)}?null:${jsq(g.username)};bl.bayar=null;renderTunggakan()">${buka?'Tutup rincian':'Rincian & bayar'}</button></div>${rinci}</div>`;
  }).join('');
@@ -781,7 +787,7 @@ function renderTunggakan(dariCari){
  const c=$('tgCari'); if(dariCari&&c){ c.focus(); c.setSelectionRange(c.value.length,c.value.length); }
 }
 async function lunasTunggakan(id){
- const body={tanggal:$('tgTgl').value,metode:$('tgMetode').value};
+ const body={tanggal:$('tgTgl').value,metode:$('tgMetode').value,diterima:($('tgDiterima')||{}).value||null};
  if(!body.tanggal){ $('tgMsg').style.color='#b42318'; $('tgMsg').textContent='Isi tanggal uang diterima.'; return; }
  try{
   const r=await fetch('/api/tagihan/'+id+'/lunas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -878,7 +884,7 @@ async function ubahLunas(id,lunas){
  const t=bl.rows.find(x=>x.id===id); if(!t) return;
  let body;
  if(lunas){
-  body={tanggal:$('blTgl').value,metode:$('blMetode').value};
+  body={tanggal:$('blTgl').value,metode:$('blMetode').value,diterima:($('blDiterima')||{}).value||null};
   if(!body.tanggal){ $('blMsg').style.color='#b42318'; $('blMsg').textContent='Isi tanggal uang diterima.'; return; }
  } else {
   const alasan=prompt('Batalkan pelunasan '+t.nama+' — '+rp(t.jumlah)+' (dibayar '+tglPendek(t.tgl_bayar)+')?\nPendapatan bulan itu ikut berkurang. Tuliskan alasannya:'); if(alasan==null) return;
@@ -1431,7 +1437,7 @@ function renderBillingIsi(s){
   const sub=(lunas?('Dibayar '+tglPendek(t.tgl_bayar)+(t.metode_bayar?' · '+esc(t.metode_bayar):'')+(t.lunas_oleh?' · dicatat '+esc(t.lunas_oleh):'')):('Jatuh tempo '+tglPendek(t.jatuh_tempo)))+(t.catatan?' · <span style="color:#1d5fa8">'+esc(t.catatan)+'</span>':'');
   const tLunas=lunas?`<button class="btnS" onclick="bl.kw=${t.id};renderBilling();$('blList').scrollIntoView({block:'start'})">Kwitansi</button><button class="btnS" onclick="ubahLunas(${t.id},false)">Batalkan</button>`:`<button class="btnS" onclick="ingatkanWA(${t.id})">Ingatkan</button><button class="btnS go" onclick="bl.bayar=bl.bayar===${t.id}?null:${t.id};renderBilling()">Tandai lunas</button><button class="btnS" onclick="ubahJumlahTagihan(${t.id})">Ubah jumlah</button>`;
   const hariIni=new Date().toLocaleDateString('sv-SE');
-  const fBayar=!lunas&&bl.bayar===t.id?`<div class="kuBayarForm" style="margin-top:8px"><div><small>Tanggal uang diterima</small><input type="date" id="blTgl" value="${hariIni}" max="${hariIni}"></div><div><small>Metode</small><select id="blMetode"><option value="tunai">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS / e-wallet</option><option value="lainnya">Lainnya</option></select></div><div><small>&nbsp;</small><button class="btnS go" onclick="ubahLunas(${t.id},true)">Simpan lunas</button></div></div>`:'';
+  const fBayar=!lunas&&bl.bayar===t.id?`<div class="kuBayarForm" style="margin-top:8px"><div><small>Tanggal uang diterima</small><input type="date" id="blTgl" value="${hariIni}" max="${hariIni}"></div><div><small>Metode</small><select id="blMetode"><option value="tunai">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS / e-wallet</option><option value="lainnya">Lainnya</option></select></div>${htmlDiterima(t.lokasi,'blDiterima')}<div><small>&nbsp;</small><button class="btnS go" onclick="ubahLunas(${t.id},true)">Simpan lunas</button></div></div>`:'';
   const tIso=terisolir?`<button class="btnS" onclick="bukaIsolir(${t.id})">Buka isolir</button>`:(lunas?'':`<button class="btnS" onclick="isolirManual(${t.id})">Isolir</button>`);
   return `<div class="blRow"${fBayar?' style="display:block"':''}><div style="display:flex;justify-content:space-between;gap:10px;width:100%"><div><div class="plName">${esc(t.nama)}</div><div class="plSub">${esc(t.username)} · ${sub}</div></div><div class="blKanan"><div class="blAmt">${rp(t.jumlah)}</div><div class="blAksi">${chipIso}${chip}${tLunas}${tIso}</div></div></div>${fBayar}</div>`;
  }).join('');

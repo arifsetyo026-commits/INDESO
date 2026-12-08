@@ -1803,6 +1803,14 @@ def init_billing_db() -> None:
         # tidak memindahkan uang yang sudah diterima wilayah lamanya. NULL (data lama) = lokasi pelanggan sekarang.
         if "lokasi_kas" not in kol_tg:
             conn.execute("ALTER TABLE tagihan ADD COLUMN lokasi_kas INTEGER")
+        # Siapa yang memegang uangnya: 'pusat' (QRIS/transfer ke rekening Pusat, atau dibayar di Pusat) atau 'wilayah'
+        # (diterima admin wilayah). Pendapatannya tetap milik lokasi_kas; ini hanya menentukan uang fisiknya di mana
+        # (wajib setor admin wilayah hanya dari uang yang ia pegang). NULL (data lama) = dipegang wilayah.
+        if "uang_di" not in kol_tg:
+            conn.execute("ALTER TABLE tagihan ADD COLUMN uang_di TEXT")
+        # Data lama: lokasi_kas = 0 artinya dibayar ke QRIS Pusat -> pendapatan tetap milik lokasi pelanggan.
+        conn.execute("UPDATE tagihan SET uang_di = 'pusat', lokasi_kas = (SELECT COALESCE(p.lokasi, 1) FROM pelanggan p "
+                     "WHERE p.username = tagihan.username) WHERE lokasi_kas = 0")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS aktivitas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4706,6 +4714,18 @@ class BatalIn(BaseModel):
 class LunasIn(BaseModel):
     tanggal: Optional[str] = None       # tanggal uang diterima; kosong = hari ini
     metode: str = "tunai"
+    diterima: Optional[str] = None      # 'pusat' | 'wilayah'; kosong = tunai -> wilayah, transfer/QRIS -> pusat
+
+
+def _uang_di(conn, username: str, diterima: Optional[str], metode: str) -> str:
+    """Pemegang uang pembayaran. Lokasi tanpa admin wilayah (pemegang kas): selalu Pusat."""
+    pj = conn.execute("SELECT l.pj_kas FROM pelanggan p LEFT JOIN lokasi l ON l.kode = COALESCE(p.lokasi, 1) "
+                      "WHERE p.username = ?", (username,)).fetchone()
+    if not pj or not pj[0]:
+        return "pusat"
+    if diterima in ("pusat", "wilayah"):
+        return diterima
+    return "wilayah" if metode == "tunai" else "pusat"
 
 
 @app.post("/api/tagihan/{tagihan_id}/lunas")
@@ -4717,6 +4737,8 @@ def tandai_lunas(tagihan_id: int, request: Request, d: Optional[LunasIn] = None)
         raise HTTPException(status_code=400, detail="Tanggal bayar tidak boleh di masa depan.")
     if d.metode not in _METODE:
         raise HTTPException(status_code=400, detail="Metode harus tunai, transfer, qris, atau lainnya.")
+    if d.diterima not in (None, "", "pusat", "wilayah"):
+        raise HTTPException(status_code=400, detail="Uang diterima oleh Pusat atau admin wilayah.")
     with db() as conn:
         t = _info_tagihan(conn, tagihan_id)
         if t["status"] == "lunas":
@@ -4726,9 +4748,10 @@ def tandai_lunas(tagihan_id: int, request: Request, d: Optional[LunasIn] = None)
         # Bersyarat status: dua klik/dua admin bersamaan hanya satu yang tercatat.
         cur = conn.execute(
             "UPDATE tagihan SET status='lunas', tgl_bayar=?, metode_bayar=?, lunas_oleh=?, lunas_pada=?, "
-            "lokasi_kas=(SELECT lokasi FROM pelanggan WHERE username = tagihan.username) "
+            "lokasi_kas=(SELECT lokasi FROM pelanggan WHERE username = tagihan.username), uang_di=? "
             "WHERE id=? AND status != 'lunas'",
-            (tanggal, d.metode, _oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), tagihan_id),
+            (tanggal, d.metode, _oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+             _uang_di(conn, t["username"], d.diterima or None, d.metode), tagihan_id),
         )
         conn.commit()
         if cur.rowcount == 0:
@@ -4782,7 +4805,7 @@ def batalkan_lunas(tagihan_id: int, d: BatalIn, request: Request):
             return {"ok": True}
         _wajib_buku_terbuka(conn, t["tgl_bayar"])
         cur = conn.execute("UPDATE tagihan SET status='belum', tgl_bayar=NULL, metode_bayar=NULL, lunas_oleh=NULL, "
-                           "lunas_pada=NULL, lokasi_kas=NULL WHERE id=? AND status='lunas'", (tagihan_id,))
+                           "lunas_pada=NULL, lokasi_kas=NULL, uang_di=NULL WHERE id=? AND status='lunas'", (tagihan_id,))
         conn.commit()
         if cur.rowcount == 0:
             return {"ok": True}
@@ -8100,11 +8123,13 @@ def _siapkan_kas_wilayah(conn) -> str:
     return r[0]
 
 
-def _masuk_wilayah(conn, lokasi: int, dari: str, sampai: str) -> int:
-    """Uang yang diterima kas wilayah pada [dari, sampai): tagihan lunas pelanggan lokasi itu + transaksi berlabel lokasi."""
+def _masuk_wilayah(conn, lokasi: int, dari: str, sampai: str, fisik: bool = True) -> int:
+    """Uang yang diterima wilayah pada [dari, sampai): tagihan lunas pelanggan lokasi itu + transaksi berlabel lokasi.
+    fisik: hanya yang uangnya dipegang admin wilayah (tanpa QRIS/transfer yang masuk rekening Pusat)."""
     tagihan = conn.execute("SELECT COALESCE(SUM(t.jumlah), 0) FROM tagihan t JOIN pelanggan p ON p.username = t.username "
                            "WHERE t.status = 'lunas' AND COALESCE(t.lokasi_kas, p.lokasi) = ? AND t.tgl_bayar >= ? "
-                           "AND t.tgl_bayar < ?", (lokasi, dari, sampai)).fetchone()[0]
+                           "AND t.tgl_bayar < ?" + (" AND COALESCE(t.uang_di, 'wilayah') != 'pusat'" if fisik else ""),
+                           (lokasi, dari, sampai)).fetchone()[0]
     trx = conn.execute("SELECT COALESCE(SUM(CASE WHEN jenis = 'masuk' THEN jumlah ELSE -jumlah END), 0) FROM transaksi "
                        "WHERE status = 'aktif' AND lokasi = ? AND tanggal >= ? AND tanggal < ?",
                        (lokasi, dari, sampai)).fetchone()[0]
@@ -8297,7 +8322,7 @@ def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
         kas_wil = {"saldo": bh["kas_wilayah"], "dipegang_admin": di_tangan, "di_pusat": bh["kas_wilayah"] - di_tangan,
                    "hutang": bh["hutang_pinjaman"], "rugi_dibawa": bh["rugi_dibawa"]}
     return {"lokasi": lokasi, "mulai": mulai, "tutup_terakhir": tutup, "admin_wilayah": pj,
-            "masuk_bulan_ini": _masuk_wilayah(conn, lokasi, f"{bln}-01", besok), "kas": kas_wil,
+            "masuk_bulan_ini": _masuk_wilayah(conn, lokasi, f"{bln}-01", besok, fisik=False), "kas": kas_wil,
             "di_tangan": di_tangan, "wajib_setor": max(0, wajib),
             "menunggu": {"n": setor.get("menunggu", (0, 0))[0], "jumlah": setor.get("menunggu", (0, 0))[1]},
             "tanpa_bukti": setor.get("tanpa_bukti", (0, 0))[0], "diterima_total": diterima,

@@ -4178,7 +4178,7 @@ def test_qris_dan_konfirmasi_bukti_bayar(siap):
     assert t["2026-10"]["lunas"] and t["2026-11"]["lunas"] and t["2026-11"]["tgl_bayar"] == "2026-11-03"
     assert k.post(f"/api/konfirmasi-bayar/{r['id']}/periksa", json={"terima": True}).status_code == 400  # tidak dobel
     c = sqlite3.connect(main.CONFIG["BILLING_DB_PATH"])
-    assert {x[0] for x in c.execute("SELECT lokasi_kas FROM tagihan WHERE username='budi'")} == {0}   # kas Pusat
+    assert {(x[0], x[1]) for x in c.execute("SELECT lokasi_kas, uang_di FROM tagihan WHERE username='budi'")} == {(1, "pusat")}   # uang di rekening Pusat
     c.close()
     # kwitansi di portal: hanya tagihan lunas milik sendiri
     kw = p.get("/api/portal/kwitansi/2026-11")
@@ -5318,3 +5318,71 @@ def test_kas_wilayah_terpisah_dari_pusat(siap):
     assert w[3]["bagi_hasil"]["hutang_pinjaman"] == 0 and b3["kas_akhir"] == 0
     assert w[3]["wajib_setor"] == 300000 - 80000           # bagian Pusat 120rb + pengembalian pinjaman 100rb
     assert o.get("/api/keuangan/keseluruhan").json()["neraca"]["seimbang"]
+
+
+def test_pembayaran_pusat_vs_wilayah_dan_bayar_tunai_di_wilayah(siap):
+    """Pendapatan tagihan selalu milik lokasi pelanggan; yang dicatat terpisah hanya siapa yang memegang uangnya.
+    QRIS/transfer ke Pusat: masuk laba & kas wilayah (dititipkan di Pusat) tapi tidak menambah wajib setor admin.
+    Admin wilayah pemegang kas bisa mencatat pembayaran tunai yang ia terima (Pusat dikabari) dan membatalkan salah
+    catat hari itu; akun lain / lokasi lain tidak bisa."""
+    main, o, k, m = siap
+    from fastapi.testclient import TestClient
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    main.CONFIG["BAGI_HASIL_MULAI"], main.CONFIG["BAGI_HASIL_ADMIN_PERSEN"] = per, 40
+    assert k.post("/api/lokasi", json={"nama": "Dempel"}).json()["kode"] == 2
+    for akun in ("dewi", "tono"):
+        o.post("/api/akun", json={"username": akun, "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    o.put("/api/lokasi/2/pj-kas", json={"username": "dewi"})
+    for u in ("w2.a", "w2.b", "w2.c"):
+        k.post("/api/data-pelanggan", json={"username": u, "nama": u.upper(), "paket_id": 1, "lokasi": 2, "tgl_pasang": f"{per}-01"})
+    o.post(f"/api/tagihan/buat?periode={per}")
+    tg = {t["username"]: t for t in o.get(f"/api/tagihan?periode={per}").json()["tagihan"]}
+    j = tg["w2.a"]["jumlah"]
+    pos = lambda: {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}[2]
+    # Pusat menerima QRIS dari pelanggan W2: pendapatan W2, uang di Pusat
+    assert o.post(f"/api/tagihan/{tg['w2.a']['id']}/lunas", json={"metode": "qris"}).status_code == 200
+    p = pos()
+    assert p["bagi_hasil"]["bulan"][-1]["pendapatan_tagihan"] == j and p["di_tangan"] == 0
+    assert p["kas"]["saldo"] == j and p["kas"]["di_pusat"] == j and p["masuk_bulan_ini"] == j
+    # data lama (lokasi_kas = 0) diperbaiki saat start: tetap pendapatan W2, uang di Pusat
+    with main.db() as conn:
+        conn.execute("UPDATE tagihan SET lokasi_kas = 0, uang_di = NULL WHERE id = ?", (tg["w2.a"]["id"],))
+        conn.commit()
+    main.init_billing_db()
+    with main.db() as conn:
+        r = conn.execute("SELECT lokasi_kas, uang_di FROM tagihan WHERE id = ?", (tg["w2.a"]["id"],)).fetchone()
+    assert (r["lokasi_kas"], r["uang_di"]) == (2, "pusat")
+    # Pusat mencatat tunai yang dititipkan admin: uang dipegang admin wilayah
+    assert o.post(f"/api/tagihan/{tg['w2.b']['id']}/lunas", json={"metode": "transfer", "diterima": "wilayah"}).status_code == 200
+    assert pos()["di_tangan"] == j
+    assert o.post(f"/api/tagihan/{tg['w2.c']['id']}/lunas", json={"diterima": "x"}).status_code == 400
+    # Admin wilayah pemegang kas mencatat tunai sendiri
+    d = TestClient(main.app); d.post("/api/login", json={"username": "dewi", "password": "wilayahpass1"})
+    t = TestClient(main.app); t.post("/api/login", json={"username": "tono", "password": "wilayahpass1"})
+    assert d.get("/api/wilayah/data").json()["pemegang_kas"] and not t.get("/api/wilayah/data").json()["pemegang_kas"]
+    info = d.get("/api/wilayah/pelanggan/w2.c/tagihan").json()
+    assert [x["id"] for x in info["belum"]] == [tg["w2.c"]["id"]]
+    assert t.post("/api/wilayah/tagihan/bayar", json={"tagihan_ids": [tg["w2.c"]["id"]]}).status_code == 403
+    lain = next(x for x in tg.values() if x["username"] not in ("w2.a", "w2.b", "w2.c") and x["status"] == "belum")
+    assert d.post("/api/wilayah/tagihan/bayar", json={"tagihan_ids": [lain["id"]]}).status_code == 404
+    assert d.post("/api/wilayah/tagihan/bayar", json={"tagihan_ids": [tg["w2.c"]["id"]], "tanggal": "2000-01-01"}).status_code == 400
+    main._terkirim.clear()
+    r = d.post("/api/wilayah/tagihan/bayar", json={"tagihan_ids": [tg["w2.c"]["id"]]})
+    assert r.status_code == 200 and r.json()["jumlah"] == j
+    assert any("Bayar tunai di wilayah" in x["data"].get("text", "") for x in main._terkirim)
+    assert d.post("/api/wilayah/tagihan/bayar", json={"tagihan_ids": [tg["w2.c"]["id"]]}).status_code == 409
+    p = pos()
+    assert p["di_tangan"] == 2 * j and p["bagi_hasil"]["bulan"][-1]["pendapatan_tagihan"] == 3 * j
+    info = d.get("/api/wilayah/pelanggan/w2.c/tagihan").json()
+    assert info["belum"] == [] and info["dicatat_hari_ini"][0]["id"] == tg["w2.c"]["id"]
+    # salah catat: hanya pencatatnya, hari itu, dan hanya pembayaran tunai wilayah
+    assert d.post(f"/api/wilayah/tagihan/{tg['w2.b']['id']}/batal-bayar", json={"alasan": "salah"}).status_code == 403
+    assert d.post(f"/api/wilayah/tagihan/{tg['w2.c']['id']}/batal-bayar", json={"alasan": "salah pelanggan"}).status_code == 200
+    assert pos()["di_tangan"] == j
+    # setelah buku ditutup: wajib setor hanya dari uang yang dipegang admin
+    assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
+    p = pos()
+    b = p["bagi_hasil"]["bulan"][-1]
+    assert b["laba_bersih"] == 2 * j and b["kas_akhir"] == 0
+    assert p["wajib_setor"] == j - b["bagian_admin"]       # admin pegang 1 tagihan; bagian Pusat sebagian dari QRIS
