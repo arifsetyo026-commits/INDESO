@@ -219,7 +219,8 @@ CONFIG = {
     "ISOLIR_PROFILE": "ISOLIR",
     "ISOLIR_JAM": 8,                   # isolir dijalankan setelah jam ini
     "ISOLIR_TOLERANSI_HARI": 0,        # 0 = isolir mulai sehari setelah jatuh tempo, 2 = beri keringanan 2 hari
-    "ISOLIR_MAKS_SEKALI": 8,           # lebih dari ini, isolir ditahan dan minta konfirmasi
+    "ISOLIR_MAKS_SEKALI": 8,           # batas bawah: lebih dari ini DAN lebih dari ISOLIR_MAKS_PERSEN -> isolir ditahan
+    "ISOLIR_MAKS_PERSEN": 30,          # isolir ditahan bila kandidat > persen ini dari pelanggan berbayar aktif (pengaman)
     "BACKUP_FOLDER": "backup",          # folder backup, di samping main.py
     "NOTA_FOLDER": "nota",              # foto/PDF nota transaksi, di samping main.py
     "NOTA_MAKS_MB": 5,
@@ -1874,6 +1875,11 @@ def log_history_snapshot(dashboard: DashboardData) -> None:
 
 
 def cleanup_old_history() -> None:
+    try:  # rekap ketersediaan internet harian disimpan permanen sebelum pantauan mentahnya dibuang
+        from indeso.kepatuhan import rekap_ketersediaan
+        rekap_ketersediaan()
+    except Exception as e:
+        logger.warning(f"Rekap ketersediaan gagal: {e}")
     cutoff = (datetime.now() - timedelta(days=CONFIG["HISTORY_RETENTION_DAYS"])).isoformat(timespec="seconds")
     with db("riwayat", polos=True) as conn:
         conn.execute("DELETE FROM onu_history WHERE ts < ?", (cutoff,))
@@ -3274,7 +3280,9 @@ _PENGATURAN = {
     "JATUH_TEMPO_TANGGAL": {"label": "Tanggal jatuh tempo tagihan", "tipe": "int", "min": 1, "max": 28},
     "ISOLIR_MODE": {"label": "Mode isolir otomatis", "tipe": "pilihan", "pilihan": ["aktif", "simulasi"]},
     "ISOLIR_TOLERANSI_HARI": {"label": "Toleransi isolir setelah jatuh tempo (hari)", "tipe": "int", "min": 0, "max": 30},
-    "ISOLIR_MAKS_SEKALI": {"label": "Maks. pelanggan diisolir otomatis sekali jalan", "tipe": "int", "min": 1, "max": 500},
+    "ISOLIR_MAKS_SEKALI": {"label": "Maks. pelanggan diisolir otomatis sekali jalan (batas bawah)", "tipe": "int", "min": 1, "max": 500},
+    "ISOLIR_MAKS_PERSEN": {"label": "Isolir ditahan bila menunggak lebih dari (% pelanggan berbayar aktif)", "tipe": "int",
+                           "min": 5, "max": 100},
     "ISOLIR_JAM": {"label": "Jam isolir otomatis (0-23)", "tipe": "int", "min": 0, "max": 23},
     "TAGIHAN_JAM": {"label": "Jam pembuatan tagihan otomatis (0-23)", "tipe": "int", "min": 0, "max": 23},
     "MITRA_INSENTIF_PER_PELANGGAN": {"label": "Komisi mitra per pelanggan lunas (Rp)", "tipe": "int", "min": 0, "max": 1_000_000},
@@ -6174,6 +6182,7 @@ def tutup_buku(periode: str, d: TutupBukuIn, request: Request):
                      (periode, _oleh(request), datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                       (d.catatan or "").strip()[:300] or None))
         saldo = _saldo_kas_sampai(conn, _batas_periode(periode)[1])
+        _simpan_snapshot_wilayah(conn, periode)
         conn.commit()
     try:
         _kabar_wajib_setor(f"📒 Buku {_nama_periode(periode)} ditutup.")
@@ -7745,7 +7754,7 @@ def mitra_ubah_kontak(username: str, d: KontakIn, request: Request):
 # ============================================================
 
 _KATEGORI_TIKET = ("Internet mati", "Internet lambat", "Putus-putus", "Kabel / ONU rusak",
-                   "Pindah / pasang baru", "Lainnya")
+                   "Tagihan / pembayaran", "Pindah / pasang baru", "Lainnya")
 _STATUS_TIKET_TERBUKA = ("baru", "dikerjakan")
 
 
@@ -8266,6 +8275,51 @@ def _bagi_hasil_wilayah(conn, lokasi: int) -> dict:
             "admin_ditahan": sum(b["bagian_admin"] for b in bulan if b["ditutup"])}
 
 
+# --- Angka kas wilayah dibekukan saat tutup buku ---
+# Kas wilayah dihitung ulang dari transaksi setiap kali dibuka. Supaya perubahan mundur (buku dibuka lagi, transaksi
+# lama diubah, pengaturan bagi hasil diganti) tidak diam-diam mengubah angka yang sudah disetor, angka per wilayah
+# disimpan saat buku ditutup, dan selisihnya ditampilkan sebagai peringatan.
+_SNAP_KOLOM = ("kas_akhir", "bagian_admin", "bagian_pusat", "pengembalian_pinjaman", "pinjaman_otomatis", "hutang_akhir")
+
+
+def _skema_snapshot_wilayah(conn) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS tutup_buku_wilayah (periode TEXT NOT NULL, lokasi INTEGER NOT NULL, "
+                 + ", ".join(f"{k} INTEGER NOT NULL DEFAULT 0" for k in _SNAP_KOLOM)
+                 + ", wajib_setor INTEGER NOT NULL DEFAULT 0, pada TEXT NOT NULL, PRIMARY KEY (periode, lokasi))")
+
+
+def _simpan_snapshot_wilayah(conn, periode: str) -> None:
+    _skema_snapshot_wilayah(conn)
+    try:
+        wilayah = [r[0] for r in conn.execute("SELECT kode FROM lokasi WHERE kode != 1 AND pj_kas IS NOT NULL AND pj_kas != ''")]
+    except sqlite3.OperationalError:
+        return
+    for kode in wilayah:
+        b = next((x for x in _bagi_hasil_wilayah(conn, kode)["bulan"] if x["periode"] == periode), None)
+        if not b:
+            continue
+        wajib = _posisi_kas_wilayah(conn, kode)["wajib_setor"]
+        conn.execute(f"INSERT OR REPLACE INTO tutup_buku_wilayah (periode, lokasi, {', '.join(_SNAP_KOLOM)}, wajib_setor, pada) "
+                     f"VALUES (?, ?, {', '.join('?' * len(_SNAP_KOLOM))}, ?, ?)",
+                     (periode, kode, *[int(b[k]) for k in _SNAP_KOLOM], wajib, _sekarang_str()))
+
+
+def _beda_snapshot(conn, lokasi: int, bulan: list) -> list[dict]:
+    """Bulan buku yang ditutup yang angkanya sekarang berbeda dari saat ditutup (beserta angka lamanya)."""
+    _skema_snapshot_wilayah(conn)
+    snap = {r["periode"]: dict(r) for r in conn.execute("SELECT * FROM tutup_buku_wilayah WHERE lokasi = ?", (lokasi,))}
+    beda = []
+    for b in bulan:
+        s = snap.get(b["periode"])
+        if b["ditutup"] and s:
+            kolom = [k for k in _SNAP_KOLOM if int(b[k]) != s[k]]
+            if kolom:
+                b["snapshot"] = {k: s[k] for k in _SNAP_KOLOM}
+                beda.append({"periode": b["periode"], "kolom": kolom, "saat_tutup": {k: s[k] for k in kolom},
+                             "sekarang": {k: int(b[k]) for k in kolom}, "ditutup_pada": s["pada"]})
+    return beda
+
+
 def _kas_terpisah(conn, periode: str, saldo_total: int) -> Optional[dict]:
     """Rincian saldo kas usaha di akhir periode: kas milik Pusat vs kas milik tiap wilayah (yang punya admin/pemegang kas,
     mulai bagi hasil berlaku). Kas wilayah minus / pinjaman = piutang Pusat ke wilayah (bukan kas)."""
@@ -8318,11 +8372,13 @@ def _posisi_kas_wilayah(conn, lokasi: int) -> dict:
     wajib = (_masuk_wilayah(conn, lokasi, dari, sampai_tutup) - diterima - ditahan + cair - kas_tutup) if pj else 0
     bln = sekarang.strftime("%Y-%m")
     kas_wil = None
+    beda = _beda_snapshot(conn, lokasi, bh["bulan"]) if bh else []
     if bh and bh["bulan"]:
         kas_wil = {"saldo": bh["kas_wilayah"], "dipegang_admin": di_tangan, "di_pusat": bh["kas_wilayah"] - di_tangan,
                    "hutang": bh["hutang_pinjaman"], "rugi_dibawa": bh["rugi_dibawa"]}
     return {"lokasi": lokasi, "mulai": mulai, "tutup_terakhir": tutup, "admin_wilayah": pj,
             "masuk_bulan_ini": _masuk_wilayah(conn, lokasi, f"{bln}-01", besok, fisik=False), "kas": kas_wil,
+            "berubah_sejak_tutup": beda,
             "di_tangan": di_tangan, "wajib_setor": max(0, wajib),
             "menunggu": {"n": setor.get("menunggu", (0, 0))[0], "jumlah": setor.get("menunggu", (0, 0))[1]},
             "tanpa_bukti": setor.get("tanpa_bukti", (0, 0))[0], "diterima_total": diterima,
@@ -10667,6 +10723,48 @@ def proses_isolir(sekarang=None) -> None:
     if sekarang.hour < CONFIG["ISOLIR_JAM"]:
         return
     _isolir_harian(batas, sekarang)                          # B
+    _isolir_ulang(batas, sekarang)                           # C. yang gagal tadi dicoba lagi tiap siklus hari itu
+
+
+def _skema_isolir_ulang(conn) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS isolir_ulang (tanggal TEXT NOT NULL, username TEXT NOT NULL, "
+                 "percobaan INTEGER NOT NULL DEFAULT 1, alasan TEXT, PRIMARY KEY (tanggal, username))")
+
+
+def _batas_isolir_sekali(conn) -> int:
+    """Pengaman isolir massal (mis. pembayaran belum ditandai lunas): ditahan bila kandidat melebihi angka ini."""
+    n = conn.execute("SELECT COUNT(*) FROM pelanggan WHERE status = 'aktif' AND gratis = 0").fetchone()[0]
+    persen = int(CONFIG.get("ISOLIR_MAKS_PERSEN") or 0)
+    return max(int(CONFIG["ISOLIR_MAKS_SEKALI"]), -(-n * persen // 100))
+
+
+def _isolir_ulang(batas: str, sekarang: datetime) -> None:
+    """C. Pelanggan yang tadi gagal diisolir (mis. MikroTik lokasinya sedang putus) dicoba lagi tiap siklus sampai
+    berhasil, selama hari itu. Yang sudah bayar / sudah diisolir manual / dibebaskan dilewati."""
+    hari = sekarang.strftime("%Y-%m-%d")
+    with db() as conn:
+        _skema_isolir_ulang(conn)
+        antre = [r["username"] for r in conn.execute("SELECT username FROM isolir_ulang WHERE tanggal = ?", (hari,))]
+        if not antre:
+            return
+        kandidat = {r["username"]: r for r in _isolir_kandidat(conn, batas)}
+        lewat = [u for u in antre if u not in kandidat]
+        conn.executemany("DELETE FROM isolir_ulang WHERE tanggal = ? AND username = ?", [(hari, u) for u in lewat])
+        conn.commit()
+    coba = [u for u in antre if u in kandidat]
+    if not coba:
+        return
+    hasil = isolir_pelanggan(coba, otomatis=True)
+    ok = [u for u in coba if hasil.get(u, (False,))[0]]
+    with db() as conn:
+        conn.executemany("DELETE FROM isolir_ulang WHERE tanggal = ? AND username = ?", [(hari, u) for u in ok])
+        conn.executemany("UPDATE isolir_ulang SET percobaan = percobaan + 1, alasan = ? WHERE tanggal = ? AND username = ?",
+                         [(str(hasil.get(u, (False, "?"))[1])[:200], hari, u) for u in coba if u not in ok])
+        conn.commit()
+    if ok:
+        send_telegram_message("🔒 <b>Isolir susulan berhasil</b> (sebelumnya gagal):\n"
+                              + "\n".join(f"• {_esc(kandidat[u]['nama'] or u)}: {_rp(kandidat[u]['total'])}" for u in ok))
+        catat_aktivitas("sistem", "isolir", "otomatis susulan (menunggak): " + ", ".join(ok))
 
 
 def _isolir_layak_dibuka(conn, batas: str) -> tuple[list, dict]:
@@ -10786,12 +10884,14 @@ def _isolir_harian(batas: str, sekarang: datetime) -> None:
             )
             tandai()
             return
-        if len(kandidat) > CONFIG["ISOLIR_MAKS_SEKALI"]:
+        maks = _batas_isolir_sekali(conn)
+        if len(kandidat) > maks:
             send_telegram_message(
-                f"⛔ <b>Isolir ditahan</b>: {len(kandidat)} pelanggan menunggak, melebihi batas "
-                f"{CONFIG['ISOLIR_MAKS_SEKALI']} sekali jalan.\n{daftar_teks}\n"
+                f"⛔ <b>Isolir ditahan</b>: {len(kandidat)} pelanggan menunggak, melebihi batas pengaman "
+                f"{maks} sekali jalan ({CONFIG.get('ISOLIR_MAKS_PERSEN')}% pelanggan berbayar, min. "
+                f"{CONFIG['ISOLIR_MAKS_SEKALI']}).\n{daftar_teks}\n"
                 "Cek dulu apakah ada yang sudah bayar tapi belum ditandai lunas. "
-                "Isolir manual per pelanggan lewat dashboard, atau naikkan ISOLIR_MAKS_SEKALI."
+                "Isolir manual per pelanggan lewat dashboard, atau naikkan batasnya di Pengaturan."
             )
             tandai()
             return
@@ -10799,8 +10899,8 @@ def _isolir_harian(batas: str, sekarang: datetime) -> None:
 
 
 def _jalankan_isolir(kandidat: list, sekarang: datetime, tandai) -> None:
-    """B. Isolir di MikroTik, kabarkan yang berhasil & gagal. Hari ini ditandai selesai bila ada yang berhasil atau
-    tidak ada yang gagal; kalau semuanya gagal, dicoba lagi di siklus berikutnya."""
+    """B. Isolir di MikroTik, kabarkan yang berhasil & gagal. Yang gagal masuk antrean isolir_ulang dan dicoba lagi tiap
+    siklus hari itu (C); yang berhasil tidak diulang."""
     hasil = isolir_pelanggan([r["username"] for r in kandidat], otomatis=True)
     ok = [r for r in kandidat if hasil.get(r["username"], (False,))[0]]
     gagal = [r for r in kandidat if not hasil.get(r["username"], (False,))[0]]
@@ -10818,11 +10918,17 @@ def _jalankan_isolir(kandidat: list, sekarang: datetime, tandai) -> None:
     if gagal:
         _kabar_gagal(
             "⚠️ <b>Gagal mengisolir</b>\n"
-            + "\n".join(f"• {_esc(r['nama'] or r['username'])}: {_esc(str(hasil.get(r['username'], (False, '?'))[1]))}" for r in gagal),
+            + "\n".join(f"• {_esc(r['nama'] or r['username'])}: {_esc(str(hasil.get(r['username'], (False, '?'))[1]))}" for r in gagal)
+            + "\nDicoba lagi otomatis tiap beberapa menit hari ini.",
             sekarang,
         )
-    if ok or not gagal:
-        tandai()      # kalau semuanya gagal, dicoba lagi di siklus berikutnya
+        with db() as c2:
+            _skema_isolir_ulang(c2)
+            c2.executemany("INSERT OR IGNORE INTO isolir_ulang (tanggal, username, alasan) VALUES (?,?,?)",
+                           [(sekarang.strftime("%Y-%m-%d"), r["username"],
+                             str(hasil.get(r["username"], (False, "?"))[1])[:200]) for r in gagal])
+            c2.commit()
+    tandai()
 
 
 @app.get("/api/isolir")
@@ -14569,6 +14675,9 @@ app.include_router(_router_redeem)
 from indeso.bandwidth import router as _router_bandwidth  # noqa: E402
 from indeso.bandwidth import bw_loop, ukur_bw  # noqa: E402,F401
 app.include_router(_router_bandwidth)
+
+from indeso.kepatuhan import router as _router_kepatuhan  # noqa: E402
+app.include_router(_router_kepatuhan)
 
 
 if __name__ == "__main__":
