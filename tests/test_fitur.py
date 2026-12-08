@@ -5386,3 +5386,117 @@ def test_pembayaran_pusat_vs_wilayah_dan_bayar_tunai_di_wilayah(siap):
     b = p["bagi_hasil"]["bulan"][-1]
     assert b["laba_bersih"] == 2 * j and b["kas_akhir"] == 0
     assert p["wajib_setor"] == j - b["bagian_admin"]       # admin pegang 1 tagihan; bagian Pusat sebagian dari QRIS
+
+
+def test_isolir_tahan_badai(siap):
+    """Isolir yang gagal (MikroTik putus) dicoba lagi tiap siklus hari itu, tidak menunggu besok. Batas pengaman isolir
+    massal mengikuti persentase pelanggan berbayar (min. ISOLIR_MAKS_SEKALI)."""
+    main, o, k, m = siap
+    o.post("/api/tagihan/buat?periode=2026-10")
+    main.CONFIG["ISOLIR_MAKS_SEKALI"], main.CONFIG["ISOLIR_MAKS_PERSEN"] = 1, 30
+    main._terkirim.clear()
+    main.proses_isolir(datetime(2026, 10, 11, 9))                       # 3 menunggak > max(1, 30% x 3) -> ditahan
+    assert any("Isolir ditahan" in x["data"].get("text", "") for x in main._terkirim)
+    assert o.get("/api/isolir").json()["terisolir"] == []
+    main.CONFIG["ISOLIR_MAKS_PERSEN"] = 100                             # batas = 3 -> jalan (hari berikutnya)
+    main._mt.mati = True
+    main.proses_isolir(datetime(2026, 10, 12, 9))
+    assert o.get("/api/isolir").json()["terisolir"] == []
+    with main.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM isolir_ulang WHERE tanggal = '2026-10-12'").fetchone()[0] == 3
+    # budi bayar sebelum MikroTik pulih -> tidak ikut diisolir susulan
+    tid = next(x["id"] for x in o.get("/api/tagihan?periode=2026-10").json()["tagihan"] if x["username"] == "budi")
+    o.post(f"/api/tagihan/{tid}/lunas")
+    main._mt.mati = False
+    main._terkirim.clear()
+    main.proses_isolir(datetime(2026, 10, 12, 9, 5))
+    assert {x["username"] for x in o.get("/api/isolir").json()["terisolir"]} == {"ani", "dwi"}
+    assert any("Isolir susulan berhasil" in x["data"].get("text", "") for x in main._terkirim)
+    with main.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM isolir_ulang").fetchone()[0] == 0
+
+
+def test_snapshot_tutup_buku_wilayah(siap):
+    """Angka kas wilayah dibekukan saat tutup buku; bila kemudian berubah (buku dibuka & transaksi diubah), owner dan
+    admin wilayah melihat peringatan beserta angka saat ditutup."""
+    main, o, k, m = siap
+    hari = datetime.now().strftime("%Y-%m-%d")
+    per = hari[:7]
+    main.CONFIG["BAGI_HASIL_MULAI"], main.CONFIG["BAGI_HASIL_ADMIN_PERSEN"] = per, 40
+    assert k.post("/api/lokasi", json={"nama": "Dempel"}).json()["kode"] == 2
+    o.post("/api/akun", json={"username": "dewi", "password": "wilayahpass1", "peran": "wilayah", "lokasi": 2})
+    o.put("/api/lokasi/2/pj-kas", json={"username": "dewi"})
+    mas = next(x["id"] for x in o.get("/api/keuangan/kategori").json()["kategori"] if x["nama"] == "Pendapatan jasa pemasangan")
+    tid = o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "masuk", "kategori_id": mas, "jumlah": 100000,
+                                                  "lokasi": 2}).json()["id"]
+    assert o.post(f"/api/keuangan/tutup-buku/{per}", json={}).status_code == 200
+    with main.db() as conn:
+        s = conn.execute("SELECT * FROM tutup_buku_wilayah WHERE periode = ? AND lokasi = 2", (per,)).fetchone()
+    assert s["bagian_admin"] == 40000 and s["wajib_setor"] == 60000
+    wil = lambda: {x["lokasi"]: x for x in o.get("/api/kas-wilayah").json()["wilayah"]}[2]
+    assert wil()["berubah_sejak_tutup"] == []
+    o.post(f"/api/keuangan/tutup-buku/{per}/buka", json={"alasan": "koreksi"})
+    o.post(f"/api/keuangan/transaksi/{tid}/batal", json={"alasan": "salah catat"})
+    beda = wil()["berubah_sejak_tutup"]
+    assert beda == []                                                   # buku terbuka: belum dibandingkan
+    o.post(f"/api/keuangan/tutup-buku/{per}", json={})                  # ditutup ulang -> snapshot baru
+    assert wil()["berubah_sejak_tutup"] == []
+    with main.db() as conn:                                              # snapshot lama vs angka sekarang
+        conn.execute("UPDATE tutup_buku_wilayah SET bagian_admin = 40000 WHERE lokasi = 2")
+        conn.commit()
+    beda = wil()["berubah_sejak_tutup"]
+    assert beda[0]["periode"] == per and beda[0]["saat_tutup"]["bagian_admin"] == 40000 and beda[0]["sekarang"]["bagian_admin"] == 0
+
+
+def test_kepatuhan_isp(siap):
+    """Menu Kepatuhan ISP (owner): pendapatan kotor + perkiraan BHP 0,5% & KPU 1,25%, kualitas layanan dari tiket &
+    pantauan internet, checklist otomatis + manual, ekspor CSV."""
+    main, o, k, m = siap
+    sekarang = datetime.now()
+    hari, per = sekarang.strftime("%Y-%m-%d"), sekarang.strftime("%Y-%m")
+    assert k.get("/api/kepatuhan").status_code == 403 and m.get("/api/kepatuhan").status_code == 403
+    mas = next(x["id"] for x in o.get("/api/keuangan/kategori").json()["kategori"] if x["nama"] == "Pendapatan jasa pemasangan")
+    o.post("/api/keuangan/transaksi", json={"tanggal": hari, "jenis": "masuk", "kategori_id": mas, "jumlah": 1000000})
+    assert "Tagihan / pembayaran" in o.get("/api/tiket").json()["kategori"]
+    o.post("/api/tiket", json={"username": "budi", "kategori": "Internet mati"})
+    o.post("/api/tiket", json={"username": "ani", "kategori": "Tagihan / pembayaran"})
+    awal = (sekarang - timedelta(hours=30)).strftime("%Y-%m-%d %H:%M:%S")
+    with main.db() as conn:
+        conn.execute("UPDATE tiket SET dibuat_pada = ?, diambil_pada = ?, selesai_pada = ?, status = 'selesai' "
+                     "WHERE kategori = 'Internet mati'",
+                     (awal, (sekarang - timedelta(hours=29)).strftime("%Y-%m-%d %H:%M:%S"),
+                      (sekarang - timedelta(hours=10)).strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+    kemarin = (sekarang - timedelta(days=1)).strftime("%Y-%m-%d")
+    with main.db("riwayat") as conn:                      # 4 sampel kemarin, 1 di antaranya semua tujuan putus
+        for i, hilang in enumerate((0, 100, 0, 0)):
+            for tujuan in ("8.8.8.8", "1.1.1.1"):
+                conn.execute("INSERT INTO upstream_history (ts, jenis, tujuan, hilang_persen) VALUES (?,?,?,?)",
+                             (f"{kemarin}T0{i}:00:00", "ping", tujuan, hilang if tujuan == "8.8.8.8" or hilang == 100 else 0))
+        conn.commit()
+    d = o.get("/api/kepatuhan").json()
+    bln = {p["periode"]: p for p in d["pendapatan"]}[per]
+    assert bln["kotor"] == 1000000 and bln["bhp"] == 5000 and bln["kpu"] == 12500
+    q = {x["periode"]: x for x in d["qos"]}[per]
+    assert q["gangguan"]["n"] == 1 and q["gangguan"]["persen_respon_tepat"] == 100 and q["gangguan"]["persen_selesai_tepat"] == 100
+    assert q["keluhan_tagihan"]["n"] == 1 and q["keluhan_tagihan"]["terbuka"] == 1
+    if kemarin[:7] == per:
+        assert q["ketersediaan"]["persen"] == 75 and q["ketersediaan"]["hari_terpantau"] == 1
+    # rekap harian tetap ada walau pantauan mentah dibuang (masa simpan 30 hari)
+    with main.db("riwayat") as conn:
+        conn.execute("DELETE FROM upstream_history")
+        conn.commit()
+    assert o.get("/api/kepatuhan").json()["qos"] == d["qos"]
+    cek = {c["id"]: c for c in d["checklist"]}
+    assert cek["tarif"]["ok"] and cek["kontak"]["otomatis"] and not cek["ulo"]["ok"]
+    assert o.put("/api/kepatuhan/checklist", json={"id": "ngawur", "ok": True}).status_code == 400
+    assert o.put("/api/kepatuhan/checklist", json={"id": "ulo", "ok": True, "catatan": "SKLO 12/2027"}).status_code == 200
+    assert k.put("/api/kepatuhan/checklist", json={"id": "ulo", "ok": False}).status_code == 403
+    d2 = o.get("/api/kepatuhan").json()
+    ulo = {c["id"]: c for c in d2["checklist"]}["ulo"]
+    assert ulo["ok"] and ulo["catatan"] == "SKLO 12/2027" and ulo["oleh"] == "owner"
+    assert d2["siap"]["ok"] == d["siap"]["ok"] + 1
+    csv_ = o.get("/api/kepatuhan/ekspor")
+    assert csv_.status_code == 200 and "attachment" in csv_.headers["content-disposition"]
+    assert f"{per};" in csv_.text and "TOTAL" in csv_.text
+    assert o.get("/api/kepatuhan?tahun=1999").status_code == 400

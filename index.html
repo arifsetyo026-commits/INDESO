@@ -440,12 +440,13 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
 <div class="overlay" id="keuanganModal"><div class="modal kuModal"><div class="modalHead"><h3>Keuangan</h3><button class="close" onclick="closeModal('keuanganModal')">Tutup</button></div><div class="modalBody">
 <div class="blNav"><button class="btnS" onclick="geserKu(-1)" aria-label="Bulan sebelumnya">‹</button><b id="kuPeriode">—</b><button class="btnS" onclick="geserKu(1)" aria-label="Bulan berikutnya">›</button><a class="btnS" id="kuEkspor" href="#" download>Ekspor Buku Kas (CSV)</a><button class="btnS" id="kuLapBtn" style="display:none" onclick="pratinjauLaporan()">Kirim Laporan (Telegram)</button></div>
 <div id="kuLap" class="kuPanel" style="display:none;margin-bottom:10px"><h4>Pratinjau laporan Telegram <span class="plSub" id="kuLapInfo"></span></h4><div id="kuLapTeks" style="white-space:pre-wrap;font-size:var(--fs-xs);line-height:1.55;max-height:340px;overflow:auto;background:#f7faf8;border-radius:9px;padding:10px"></div><div class="plBtns"><button class="plSave" onclick="kirimLaporan()">Kirim ke Telegram owner</button><button class="plCancel" onclick="$('kuLap').style.display='none'">Tutup</button></div></div>
-<div class="blFilters kuTabs"><button data-t="ringkasan" class="on" onclick="tabKu('ringkasan')">Ikhtisar Bulanan</button><button data-t="laporan" onclick="tabKu('laporan')">Laporan Keuangan</button><button data-t="valuasi" id="kuTabValuasi" onclick="tabKu('valuasi')" style="display:none">Valuasi</button><button data-t="semua" onclick="tabKu('semua')">Ikhtisar Kumulatif</button><button data-t="transaksi" onclick="tabKu('transaksi')">Riwayat Transaksi</button><button data-t="utang" onclick="tabKu('utang')">Liabilitas <span id="kuNUtang"></span></button><button data-t="insentif" onclick="tabKu('insentif')">Komisi Mitra <span id="kuNIns"></span></button><button data-t="kas" onclick="tabKu('kas')">Kas Wilayah <span id="kuNKas"></span></button><button data-t="catat" onclick="tabKu('catat')">+ Pencatatan Transaksi</button></div>
+<div class="blFilters kuTabs"><button data-t="ringkasan" class="on" onclick="tabKu('ringkasan')">Ikhtisar Bulanan</button><button data-t="laporan" onclick="tabKu('laporan')">Laporan Keuangan</button><button data-t="valuasi" id="kuTabValuasi" onclick="tabKu('valuasi')" style="display:none">Valuasi</button><button data-t="kepatuhan" id="kuTabKepatuhan" onclick="tabKu('kepatuhan')" style="display:none">Kepatuhan ISP</button><button data-t="semua" onclick="tabKu('semua')">Ikhtisar Kumulatif</button><button data-t="transaksi" onclick="tabKu('transaksi')">Riwayat Transaksi</button><button data-t="utang" onclick="tabKu('utang')">Liabilitas <span id="kuNUtang"></span></button><button data-t="insentif" onclick="tabKu('insentif')">Komisi Mitra <span id="kuNIns"></span></button><button data-t="kas" onclick="tabKu('kas')">Kas Wilayah <span id="kuNKas"></span></button><button data-t="catat" onclick="tabKu('catat')">+ Pencatatan Transaksi</button></div>
 <div class="plMsg" id="kuMsg"></div>
 <div id="kuRingkasan"></div>
 <div id="kuSemua" style="display:none"></div>
 <div id="kuLaporan" style="display:none"></div>
 <div id="kuValuasi" style="display:none"></div>
+<div id="kuKepatuhan" style="display:none"></div>
 <input type="file" id="notaLangsung" accept="image/*,application/pdf" multiple style="display:none" onchange="unggahLangsung(this)">
 <div id="kuTransaksi" style="display:none">
  <div class="kuFilter">
@@ -2762,8 +2763,8 @@ function tabKu(t){
  ku.tab=t; kuPesan(''); $('kuLapBtn').style.display=saya.peran==='owner'?'':'none'; $('kuKelolaLink').style.display=saya.peran==='owner'?'':'none'; $('kuLap').style.display='none';
  $('kuPeriode').textContent=namaPeriode(ku.periode); $('kuEkspor').href='/api/keuangan/ekspor?periode='+ku.periode;
  document.querySelectorAll('.kuTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
- $('kuRingkasan').style.display=t==='ringkasan'?'block':'none'; $('kuSemua').style.display=t==='semua'?'block':'none'; $('kuLaporan').style.display=t==='laporan'?'block':'none'; $('kuValuasi').style.display=t==='valuasi'?'block':'none'; $('kuTabValuasi').style.display=saya.peran==='owner'?'':'none'; $('kuTransaksi').style.display=t==='transaksi'?'block':'none'; $('kuCatat').style.display=t==='catat'?'block':'none'; $('kuUtang').style.display=t==='utang'?'block':'none'; $('kuInsentif').style.display=t==='insentif'?'block':'none'; $('kuKas').style.display=t==='kas'?'block':'none';
- if(t==='ringkasan') muatRingkasanKu(); else if(t==='semua') muatKeseluruhan(); else if(t==='laporan') muatLaporanKu(); else if(t==='valuasi') muatValuasi(); else if(t==='transaksi') muatTransaksi(); else if(t==='utang') muatUtang(); else if(t==='insentif') muatInsentif(); else if(t==='kas') muatKasWilayah(); else if(!ku.edit){ resetFormKu(); pulihkanDraftKu(); }
+ $('kuRingkasan').style.display=t==='ringkasan'?'block':'none'; $('kuSemua').style.display=t==='semua'?'block':'none'; $('kuLaporan').style.display=t==='laporan'?'block':'none'; $('kuValuasi').style.display=t==='valuasi'?'block':'none'; $('kuTabValuasi').style.display=saya.peran==='owner'?'':'none'; $('kuKepatuhan').style.display=t==='kepatuhan'?'block':'none'; $('kuTabKepatuhan').style.display=saya.peran==='owner'?'':'none'; $('kuTransaksi').style.display=t==='transaksi'?'block':'none'; $('kuCatat').style.display=t==='catat'?'block':'none'; $('kuUtang').style.display=t==='utang'?'block':'none'; $('kuInsentif').style.display=t==='insentif'?'block':'none'; $('kuKas').style.display=t==='kas'?'block':'none';
+ if(t==='ringkasan') muatRingkasanKu(); else if(t==='semua') muatKeseluruhan(); else if(t==='laporan') muatLaporanKu(); else if(t==='valuasi') muatValuasi(); else if(t==='kepatuhan') muatKepatuhan(); else if(t==='transaksi') muatTransaksi(); else if(t==='utang') muatUtang(); else if(t==='insentif') muatInsentif(); else if(t==='kas') muatKasWilayah(); else if(!ku.edit){ resetFormKu(); pulihkanDraftKu(); }
 }
 // Rekonsiliasi kas bulan ini: awal + uang masuk − uang keluar (penyusutan tidak termasuk, bukan uang keluar)
 function rincianKas(d){
@@ -2981,6 +2982,41 @@ async function kosongkanKeuangan(btn){
 // Posisi pengali di dalam kisaran dipilih dari kualitas usaha: churn, penagihan, pertumbuhan, margin, lama data.
 const VAL_BAWAAN={ebitda:[3,4.5,6],arr:[0.8,1.3,2],gaji:0};
 function aturVal(){ try{ const v=JSON.parse(localStorage.getItem('indesoValuasi')||'null'); if(v&&v.ebitda&&v.arr) return Object.assign(JSON.parse(JSON.stringify(VAL_BAWAAN)),v); }catch(e){} return JSON.parse(JSON.stringify(VAL_BAWAAN)); }
+async function muatKepatuhan(th){
+ const el=$('kuKepatuhan'); th=th||ku.kpTahun||new Date().getFullYear(); ku.kpTahun=th;
+ el.innerHTML='<div class="muted">Menghitung…</div>';
+ let d; try{ d=await jsonAtauError(await fetch('/api/kepatuhan?tahun='+th,{cache:'no-store'})); }catch(e){ el.innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; return; }
+ const pct=v=>v==null?'—':String(v).replace('.',',')+'%', jam=v=>v==null?'—':String(v).replace('.',',')+' jam', ini=new Date().getFullYear();
+ let thn=''; for(let y=ini;y>=ini-4;y--) thn+='<option'+(y===d.tahun?' selected':'')+'>'+y+'</option>';
+ let h='<div class="kuPanel"><h4>Kepatuhan ISP <span class="plSub">bahan kerja untuk izin, Uji Laik Operasi &amp; laporan tahunan</span></h4>'
+  +'<div class="plSub" style="margin-bottom:8px">Tahun <select onchange="muatKepatuhan(+this.value)">'+thn+'</select> · <a class="btnS" href="/api/kepatuhan/ekspor?tahun='+d.tahun+'">⬇ Unduh CSV</a></div>'
+  +'<div class="plSub">Kesiapan: <b>'+d.siap.ok+' dari '+d.siap.total+'</b> butir terpenuhi. Angka di halaman ini hitungan internal, bukan laporan resmi. Cocokkan dengan aturan terbaru Komdigi sebelum dilaporkan.</div></div>';
+ // Checklist
+ h+='<div class="kuPanel" style="margin-top:12px"><h4>Checklist kesiapan</h4>';
+ for(const c of d.checklist){
+  const tanda=c.ok?'<span class="chip ok">✓</span>':'<span class="chip '+(c.otomatis?'bad':'warn')+'">'+(c.otomatis?'✗':'…')+'</span>';
+  h+='<div class="blRow" style="align-items:flex-start;gap:8px">'+tanda+'<div style="flex:1"><div>'+esc(c.judul)+'</div><div class="plSub">'
+   +(c.otomatis?'Diperiksa otomatis · '+esc(c.catatan||''):(c.catatan?esc(c.catatan)+' · ':'')+(c.pada?'dicentang '+esc(c.oleh||'')+' '+esc(c.pada):'centang setelah dokumennya ada'))+'</div></div>'
+   +(c.otomatis?'':'<button class="btnS'+(c.ok?'':' go')+'" onclick="centangKepatuhan(\''+c.id+'\','+(!c.ok)+')">'+(c.ok?'Batalkan':'Tandai beres')+'</button>')+'</div>';
+ }
+ h+='</div>';
+ // Pendapatan kotor
+ h+='<div class="kuPanel" style="margin-top:12px"><h4>Pendapatan kotor &amp; perkiraan kewajiban <span class="plSub">BHP Telekomunikasi '+String(d.persen.bhp).replace('.',',')+'% · Kontribusi KPU/USO '+String(d.persen.kpu).replace('.',',')+'%</span></h4><div style="overflow-x:auto"><table class="kuTbl"><thead><tr><th>Bulan</th><th>Langganan</th><th>Lain-lain</th><th>Pendapatan kotor</th><th>BHP</th><th>KPU/USO</th></tr></thead><tbody>';
+ for(const p of d.pendapatan) h+='<tr><td>'+esc(p.periode)+'</td><td>'+rp(p.langganan)+'</td><td>'+rp(p.lain)+'</td><td><b>'+rp(p.kotor)+'</b></td><td>'+rp(p.bhp)+'</td><td>'+rp(p.kpu)+'</td></tr>';
+ h+='<tr><td><b>Total '+d.tahun+'</b></td><td></td><td></td><td><b>'+rp(d.total.kotor)+'</b></td><td><b>'+rp(d.total.bhp)+'</b></td><td><b>'+rp(d.total.kpu)+'</b></td></tr></tbody></table></div>'
+  +'<div class="plSub">Sisihkan perkiraan BHP + KPU tiap bulan supaya tidak berat saat jatuh tempo. Dasar: Permenkominfo 17/2016 (pendapatan kotor jasa telekomunikasi).</div></div>';
+ // QoS
+ h+='<div class="kuPanel" style="margin-top:12px"><h4>Kualitas layanan per bulan <span class="plSub">target internal: respons ≤ '+d.target.respon_jam+' jam · selesai ≤ '+d.target.selesai_jam+' jam</span></h4><div style="overflow-x:auto"><table class="kuTbl"><thead><tr><th>Bulan</th><th>Pelanggan ditagih</th><th>Pasang / berhenti</th><th>Gangguan</th><th>Per 100 plg</th><th>Respons tepat</th><th>Selesai tepat</th><th>Rata-rata selesai</th><th>Keluhan tagihan</th><th>Internet tersedia</th></tr></thead><tbody>';
+ for(const q of d.qos){ const g=q.gangguan, k=q.keluhan_tagihan, a=q.ketersediaan;
+  h+='<tr><td>'+esc(q.periode)+'</td><td>'+q.pelanggan_ditagih+'</td><td>+'+q.pasang_baru+' / −'+q.berhenti+'</td><td>'+g.n+(g.terbuka?' <span class="plSub">('+g.terbuka+' terbuka)</span>':'')+'</td><td>'+(q.gangguan_per_100==null?'—':String(q.gangguan_per_100).replace('.',','))+'</td><td>'+pct(g.persen_respon_tepat)+'</td><td>'+pct(g.persen_selesai_tepat)+'</td><td>'+jam(g.rata_selesai_jam)+'</td><td>'+k.n+(k.n?' <span class="plSub">('+k.selesai+' selesai)</span>':'')+'</td><td>'+(a?'<span class="chip '+(a.persen>=99?'ok':a.persen>=97?'warn':'bad')+'">'+pct(a.persen)+'</span> <span class="plSub">'+a.hari_terpantau+' hari</span>':'—')+'</td></tr>'; }
+ h+='</tbody></table></div><div class="plSub">Ketersediaan dihitung dari pantauan ping internet Pusat (naik bila minimal satu tujuan menjawab) dan direkap harian supaya tidak ikut terhapus. Catat keluhan tagihan sebagai tiket kategori "Tagihan / pembayaran" agar ikut terhitung.</div></div>';
+ el.innerHTML=h;
+}
+async function centangKepatuhan(id,ok){
+ let catatan=null; if(ok){ catatan=prompt('Catatan (mis. nomor izin / tanggal dokumen), boleh dikosongkan:',''); if(catatan===null) return; }
+ try{ await jsonAtauError(await fetch('/api/kepatuhan/checklist',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok,catatan})})); }catch(e){ alert('Gagal: '+e.message); return; }
+ muatKepatuhan();
+}
 async function muatValuasi(){
  const el=$('kuValuasi'); el.innerHTML='<div class="muted">Menghitung…</div>';
  try{ ku.val=await jsonAtauError(await fetch('/api/keuangan/valuasi',{cache:'no-store'})); }catch(e){ el.innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; return; }
@@ -3646,6 +3682,7 @@ async function muatKasWilayah(){
   $('kasWil').innerHTML=d.wilayah.map(w=>`<div class="blRow" style="display:block"><div class="plName">${esc(w.nama)}</div>
    <div class="blSum" style="margin-top:6px"><div class="blBox"><small>Masuk bulan ini</small><b>${rp(w.masuk_bulan_ini)}</b></div><div class="blBox"><small>Uang di tangan</small><b>${w.admin_wilayah?rp(w.di_tangan):'di Pusat'}</b><small>${w.admin_wilayah?'admin '+esc(w.admin_wilayah):'tanpa admin wilayah'}</small></div>
    ${w.kas?`<div class="blBox"><small>Kas wilayah (milik W)</small><b style="color:${w.kas.saldo<0?'#b42318':'#123c6b'}">${rp(w.kas.saldo)}</b><small>${w.kas.di_pusat>0?'dititipkan di Pusat '+rp(w.kas.di_pusat):'dipegang admin'}${w.kas.hutang?' · pinjaman '+rp(w.kas.hutang):''}</small></div>`:''}
+   ${(w.berubah_sejak_tutup||[]).length?`<div class="plSub" style="grid-column:1/-1;color:#b42318;background:#fff6f5;border:1px solid #f3b4ab;border-radius:12px;padding:8px 10px">⚠ Angka buku ${w.berubah_sejak_tutup.map(x=>esc(namaPeriode(x.periode))).join(', ')} berubah sejak ditutup (mis. buku dibuka lagi / transaksi lama diubah). ${w.berubah_sejak_tutup.map(x=>x.kolom.map(k=>({kas_akhir:'kas akhir',bagian_admin:'bagian admin',bagian_pusat:'bagian Pusat',pengembalian_pinjaman:'pengembalian pinjaman',pinjaman_otomatis:'pinjaman otomatis',hutang_akhir:'sisa pinjaman'}[k]||k)+' '+rp(x.saat_tutup[k])+' → '+rp(x.sekarang[k])).join(', ')).join('; ')}. Periksa sebelum menagih setoran.</div>`:''}
    <div class="blBox"><small>Wajib setor</small><b style="color:${w.wajib_setor?'#b45309':'#0b7a3b'}">${rp(w.wajib_setor)}</b><small>${w.tutup_terakhir?'s/d buku '+esc(namaPeriode(w.tutup_terakhir)):'belum ada buku ditutup'}</small></div>
    <div class="blBox"><small>Menunggu diperiksa</small><b>${rp(w.menunggu.jumlah)}</b><small>${w.menunggu.n} setoran</small></div></div>
    ${w.bagi_hasil?`<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;font-size:var(--fs-sm)">Bagi hasil ${w.bagi_hasil.persen_admin}/${w.bagi_hasil.persen_pusat}${w.bagian_admin_ditahan?' · admin menahan '+rp(w.bagian_admin_ditahan):''}${w.bagi_hasil.hutang_pinjaman?' · sisa pinjaman '+rp(w.bagi_hasil.hutang_pinjaman):''}</summary>${htmlBagiHasil(w.bagi_hasil,rp,namaPeriode)}</details>`:''}

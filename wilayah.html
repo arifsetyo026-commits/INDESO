@@ -410,6 +410,7 @@ async function muatBeranda(){
   const tanpaBukti=(KAS.setoran||[]).filter(x=>x.status==='tanpa_bukti'||x.status==='ditolak');
   if(tanpaBukti.length) item('penting','📷','Kirim bukti '+tanpaBukti.length+' setoran',tanpaBukti.map(x=>'#S'+x.id+' '+rp(x.jumlah)+(x.status==='ditolak'?' (ditolak: '+esc(x.alasan_tolak||'')+')':'')).join(' · '),"tab('keu','setor')",'Kirim');
   if(P.menunggu.n) item('tunggu','⏳',P.menunggu.n+' setoran sedang diperiksa owner','Total '+rp(P.menunggu.jumlah)+'. Tidak perlu tindakan.');
+  if((P.berubah_sejak_tutup||[]).length) item('penting','⚠','Angka buku '+P.berubah_sejak_tutup.map(x=>esc(namaBulan(x.periode))).join(', ')+' berubah sejak ditutup','Pusat mengubah catatan bulan yang sudah ditutup. Wajib setor & bagian Anda bisa berbeda dari sebelumnya; tanyakan ke Pusat bila ragu.');
   const pj=(P.pinjaman||[]).find(x=>x.status==='menunggu');
   if(pj) item('tunggu','⏳','Pinjaman '+rp(pj.jumlah)+' menunggu persetujuan Pusat',esc(pj.alasan||''));
  }
