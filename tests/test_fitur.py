@@ -5500,3 +5500,19 @@ def test_kepatuhan_isp(siap):
     assert csv_.status_code == 200 and "attachment" in csv_.headers["content-disposition"]
     assert f"{per};" in csv_.text and "TOTAL" in csv_.text
     assert o.get("/api/kepatuhan?tahun=1999").status_code == 400
+
+
+def test_isolir_otomatis_per_lokasi(siap):
+    main, o, k, m = siap
+    o.post("/api/tagihan/buat?periode=2026-10")
+    assert o.get("/api/lokasi").json()["lokasi"][0]["isolir_otomatis"] is True
+    assert k.put("/api/lokasi/1/isolir-otomatis", json={"aktif": False}).status_code == 403
+    assert o.put("/api/lokasi/1/isolir-otomatis", json={"aktif": False}).status_code == 200
+    assert o.get("/api/lokasi").json()["lokasi"][0]["isolir_otomatis"] is False
+    main.proses_isolir(datetime(2026, 10, 11, 9))
+    assert o.get("/api/isolir").json()["terisolir"] == []
+    # isolir manual tetap jalan
+    assert o.post("/api/isolir/budi").status_code == 200
+    assert o.put("/api/lokasi/1/isolir-otomatis", json={"aktif": True}).status_code == 200
+    with main.db() as conn:
+        assert {r["username"] for r in main._isolir_kandidat(conn, "2026-10-11")} == {"ani", "dwi"}

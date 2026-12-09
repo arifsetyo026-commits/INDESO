@@ -1789,6 +1789,10 @@ def init_billing_db() -> None:
         # Lokasi 1 tetap memakai MIKROTIK_HOST dkk. dari lingkungan (.env).
         if "mt_port" not in kol_lok:
             conn.execute("ALTER TABLE lokasi ADD COLUMN mt_port INTEGER")
+        # isolir_otomatis = 0: pelanggan lokasi ini tidak diisolir otomatis saat menunggak (owner yang memutuskan).
+        # Pemantauan, isolir manual, dan buka isolir otomatis saat lunas tetap berjalan.
+        if "isolir_otomatis" not in kol_lok:
+            conn.execute("ALTER TABLE lokasi ADD COLUMN isolir_otomatis INTEGER NOT NULL DEFAULT 1")
         if "lokasi" not in kolom:
             conn.execute("ALTER TABLE pelanggan ADD COLUMN lokasi INTEGER NOT NULL DEFAULT 1")
         if "no_urut" not in kolom:
@@ -3734,13 +3738,14 @@ def _cek_lokasi(conn, kode) -> int:
 @app.get("/api/lokasi")
 def list_lokasi(request: Request):
     with db() as conn:
-        rows = conn.execute("SELECT l.kode, l.nama, l.jaringan, l.pj_kas, l.mt_host, l.mt_port, l.mt_user, "
+        rows = conn.execute("SELECT l.kode, l.nama, l.jaringan, l.pj_kas, l.isolir_otomatis, l.mt_host, l.mt_port, l.mt_user, "
                             "(COALESCE(l.mt_sandi, '') != '') AS mt_ada_sandi, (SELECT COUNT(*) FROM pelanggan p "
                             "WHERE p.lokasi = l.kode AND p.status = 'aktif') AS pelanggan FROM lokasi l ORDER BY l.kode").fetchall()
     owner = getattr(request.state, "peran", None) == "owner"
     hasil = []
     for r in rows:
         d = {k: r[k] for k in ("kode", "nama", "jaringan", "pj_kas", "pelanggan")}
+        d["isolir_otomatis"] = bool(r["isolir_otomatis"])
         if owner and r["kode"] != 1:
             # Sandi MikroTik tidak pernah dikirim ke browser.
             st = _mt_status.get(r["kode"])
@@ -3897,6 +3902,23 @@ def ubah_pj_kas(kode: int, d: PjKasIn, request: Request):
         conn.commit()
     catat_aktivitas(_oleh(request), "kas_wilayah", f"admin wilayah (pemegang kas) lokasi {kode}: {u or 'Pusat'}")
     return {"ok": True}
+
+
+class IsolirOtomatisIn(BaseModel):
+    aktif: bool
+
+
+@app.put("/api/lokasi/{kode}/isolir-otomatis")
+def ubah_isolir_otomatis(kode: int, d: IsolirOtomatisIn, request: Request):
+    """Owner menyalakan/mematikan isolir otomatis untuk pelanggan menunggak di lokasi ini."""
+    _wajib_owner(request, "Isolir otomatis per lokasi hanya bisa diatur owner.")
+    with db() as conn:
+        _cek_lokasi(conn, kode)
+        conn.execute("UPDATE lokasi SET isolir_otomatis = ? WHERE kode = ?", (1 if d.aktif else 0, kode))
+        conn.commit()
+    catat_aktivitas(_oleh(request), "isolir_otomatis",
+                    f"isolir otomatis lokasi {kode}: {'dinyalakan' if d.aktif else 'dimatikan'}")
+    return {"ok": True, "aktif": d.aktif}
 
 
 @app.get("/api/data-pelanggan")
@@ -10826,6 +10848,7 @@ def _isolir_kandidat(conn, batas: str) -> list:
         "FROM tagihan t JOIN pelanggan p ON p.username = t.username "
         "WHERE t.status = 'belum' AND t.jatuh_tempo < ? AND p.gratis = 0 AND p.status = 'aktif' "
         f"AND p.username NOT IN (SELECT username FROM isolir) AND {_SQL_DIPANTAU} "
+        "AND p.lokasi NOT IN (SELECT kode FROM lokasi WHERE isolir_otomatis = 0) "
         "GROUP BY p.username ORDER BY p.nama COLLATE NOCASE", (batas,)
     ).fetchall()
 

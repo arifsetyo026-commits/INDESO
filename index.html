@@ -1792,8 +1792,14 @@ async function muatLokasi(){
      <div class="plSub" style="margin-top:6px">Setelah dipantau, pelanggan lokasi ini ikut <b>isolir otomatis</b>, sinkron secret PPPoE, peringatan putus, dan Diagnosa seperti lokasi 1.</div>
      <div class="blAksi" style="justify-content:flex-start;margin-top:6px"><button class="btnS" onclick="tesMtLokasi(${l.kode})">Tes koneksi</button><button class="btnS go" onclick="simpanMtLokasi(${l.kode},true)">Simpan &amp; pantau</button>${l.jaringan?`<button class="btnS" onclick="simpanMtLokasi(${l.kode},false)">Kembali ke hanya penagihan</button>`:''}</div>`:'';
    return `<div class="blRow" style="${form?'display:block':'flex-wrap:wrap'}"><div style="display:flex;justify-content:space-between;gap:10px;width:100%"><div><b>${l.kode} · ${esc(l.nama)}</b><div class="plSub">${l.pelanggan} pelanggan aktif · ID 463376-${l.kode}-… · ${status}</div>${st&&!st.ok&&st.pesan?'<div class="plSub turun">'+esc(st.pesan)+'</div>':''}</div>
-   <div class="blAksi"><button class="btnS" onclick="ubahLokasi(${l.kode})">Ganti nama</button><button class="btnS" onclick="ubahPjKas(${l.kode})">Admin wilayah: ${esc(l.pj_kas||'Pusat')}</button>${mt?`<button class="btnS" onclick="lk.mt=lk.mt===${l.kode}?null:${l.kode};muatLokasi()">MikroTik</button>`:''}</div></div><div id="pjForm${l.kode}" style="flex-basis:100%;width:100%"></div>${form}</div>`;}).join('');
+   <div class="blAksi"><button class="btnS" onclick="ubahLokasi(${l.kode})">Ganti nama</button><button class="btnS" onclick="ubahPjKas(${l.kode})">Admin wilayah: ${esc(l.pj_kas||'Pusat')}</button>${saya.peran==='owner'&&(mt||l.kode===1)?`<button class="btnS" onclick="ubahIsolirOtomatis(${l.kode},${!l.isolir_otomatis})">Isolir otomatis: ${l.isolir_otomatis?'nyala':'<b class="turun">mati</b>'}</button>`:''}${mt?`<button class="btnS" onclick="lk.mt=lk.mt===${l.kode}?null:${l.kode};muatLokasi()">MikroTik</button>`:''}</div></div><div id="pjForm${l.kode}" style="flex-basis:100%;width:100%"></div>${form}</div>`;}).join('');
  }catch(e){ $('lkList').innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; }
+}
+async function ubahIsolirOtomatis(kode,aktif){
+ if(!confirm(aktif?'Nyalakan isolir otomatis untuk lokasi '+kode+'? Pelanggan menunggak akan diisolir otomatis.':'Matikan isolir otomatis untuk lokasi '+kode+'? Pelanggan menunggak tidak diisolir otomatis; isolir manual dan buka isolir saat lunas tetap jalan.')) return;
+ try{ await jsonAtauError(await fetch('/api/lokasi/'+kode+'/isolir-otomatis',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({aktif})}));
+  $('lkMsg').style.color='#0b7a3b'; $('lkMsg').textContent='Isolir otomatis lokasi '+kode+(aktif?' dinyalakan.':' dimatikan.'); await muatLokasi();
+ }catch(e){ $('lkMsg').style.color='#b42318'; $('lkMsg').textContent=e.message; }
 }
 async function simpanLokasi(url,metode,nama,pesanOk){
  try{ await jsonAtauError(await fetch(url,{method:metode,headers:{'Content-Type':'application/json'},body:JSON.stringify({nama})}));
