@@ -2346,7 +2346,8 @@ _PERAN_PENUH = ("owner", "admin")     # akses seluruh dashboard
 _JALUR_PUBLIK = re.compile(r"^/(login|favicon\.ico|static/inter\.woff2|static/banner\.jpg|api/login|api/setup|api/setup-status|healthz"
                            r"|portal|api/portal/login|api/portal/daftar|static/qrcode\.js"
                            r"|syarat-ketentuan|kebijakan-privasi|kebijakan-pengembalian-dana|api/portal/info"
-                           r"|hotspot/\d+/((login|alogin|status|logout|error)\.html|errors\.txt)|masuk|petugas|pelanggan)$")
+                           r"|hotspot/\d+/((login|alogin|status|logout|error)\.html|errors\.txt)|masuk|petugas|pelanggan"
+                           r"|api/wa/webhook)$")       # webhook gateway WA: dijaga tanda tangan HMAC (indeso/wa.py)
 _JALUR_MITRA = re.compile(r"^/(|api/me|api/logout|api/akun/saya/password|api/mitra/.*)$")
 # Reseller (warung) voucher hotspot: hanya halaman jual vouchernya sendiri.
 _JALUR_RESELLER = re.compile(r"^/(|api/me|api/logout|api/akun/saya/password|api/reseller/.*)$")
@@ -2992,7 +2993,7 @@ def siapkan_database() -> None:
         # Hanya struktur tabel; data awal fitur (bulan mulai kas wilayah, kategori Hotspot) tetap dibuat saat fiturnya
         # pertama kali dipakai, seperti sebelumnya.
         for f in (_siapkan_gudang, _siapkan_kunci_komisi, _skema_kas_wilayah, _siapkan_material, _skema_hotspot,
-                  _siapkan_qris, _skema_pemasangan, _skema_redeem):
+                  _siapkan_qris, _skema_pemasangan, _skema_redeem, _skema_wa):
             f(conn)
     _siapkan_tabel_isolir()
 
@@ -3015,6 +3016,7 @@ async def on_startup():
         asyncio.create_task(daily_report_loop()),
         asyncio.create_task(upstream_loop()),
         asyncio.create_task(bw_loop()),
+        asyncio.create_task(wa_loop()),
     ])
     logger.info("Semua background task dimulai: monitor, telegram listener, history logger, daily report.")
 
@@ -14701,6 +14703,11 @@ app.include_router(_router_bandwidth)
 
 from indeso.kepatuhan import router as _router_kepatuhan  # noqa: E402
 app.include_router(_router_kepatuhan)
+
+# WhatsApp admin INDESO (gateway GOWA di VPS, antrean anti-blokir, balas otomatis) — indeso/wa.py.
+from indeso.wa import router as _router_wa  # noqa: E402
+from indeso.wa import _skema_wa, wa_loop  # noqa: E402,F401
+app.include_router(_router_wa)
 
 
 if __name__ == "__main__":
