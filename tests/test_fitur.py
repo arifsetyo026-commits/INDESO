@@ -5516,3 +5516,192 @@ def test_isolir_otomatis_per_lokasi(siap):
     assert o.put("/api/lokasi/1/isolir-otomatis", json={"aktif": True}).status_code == 200
     with main.db() as conn:
         assert {r["username"] for r in main._isolir_kandidat(conn, "2026-10-11")} == {"ani", "dwi"}
+
+
+# ------------------------------------------------------------------
+# WhatsApp admin INDESO (indeso/wa.py) dengan gateway GOWA tiruan
+# ------------------------------------------------------------------
+
+class FakeGowa:
+    def __init__(self):
+        self.terkirim = []
+        self.masuk = True
+        self.gagal = None
+
+    def request(self, metode, url, json=None, params=None, auth=None, timeout=None, headers=None, **kw):
+        jalur = url.split("://", 1)[1].split("/", 1)[1]
+        assert auth == ("indeso", "sandi-gw") and headers["X-Device-Id"] == "indeso"
+        if jalur == "app/status":
+            return FakeResp(True, {"code": "SUCCESS", "results": {"is_connected": self.masuk, "is_logged_in": self.masuk,
+                                                                  "jid": "6281100000000@s.whatsapp.net"}})
+        if jalur == "user/check":
+            return FakeResp(True, {"code": "SUCCESS", "results": {"is_on_whatsapp": params["phone"] != "6281999999999"}})
+        if jalur == "send/chat-presence":
+            return FakeResp(True, {"code": "SUCCESS"})
+        if jalur == "send/message":
+            if self.gagal:
+                r = FakeResp(False, {"code": "ERROR", "message": self.gagal})
+                return r
+            self.terkirim.append((json["phone"], json["message"]))
+            return FakeResp(True, {"code": "SUCCESS", "results": {"message_id": f"M{len(self.terkirim)}"}})
+        raise AssertionError(jalur)
+
+
+def _wa_siap(siap, monkeypatch):
+    import hashlib
+    import hmac
+    import json as _json
+    from indeso import wa
+    main, o, k, m = siap
+    monkeypatch.setenv("WA_GATEWAY_URL", "http://127.0.0.1:3000")
+    monkeypatch.setenv("WA_GATEWAY_AUTH", "indeso:sandi-gw")
+    monkeypatch.setenv("WA_WEBHOOK_SECRET", "rahasia-hook")
+    gw = FakeGowa()
+    monkeypatch.setattr(wa.requests, "request", gw.request)
+    monkeypatch.setattr(wa.time, "sleep", lambda d: None)
+    wa._skema_siap = False
+    wa._status_cache.update(waktu=0.0, data=None)
+    wa._berikut_otomatis = wa._berikut_balas = 0.0
+    with main.db() as conn:
+        for u, hp in (("budi", "0812-3456-7890"), ("ani", "+62 813 1111 2222"), ("dwi", "081999999999")):
+            conn.execute("UPDATE pelanggan SET no_hp = ? WHERE username = ?", (hp, u))
+        conn.commit()
+
+    def kirim_hook(data, tanda=True, maju=None):
+        isi = _json.dumps(data).encode()
+        h = {"Content-Type": "application/json"}
+        if tanda:
+            h["X-Hub-Signature-256"] = "sha256=" + hmac.new(b"rahasia-hook", isi, hashlib.sha256).hexdigest()
+        if maju:
+            h["X-Forwarded-For"] = maju
+        from fastapi.testclient import TestClient
+        return TestClient(main.app).post("/api/wa/webhook", content=isi, headers=h)
+
+    def pesan(no, teks, mid):
+        return kirim_hook({"event": "message", "device_id": "6281100000000@s.whatsapp.net",
+                           "payload": {"id": mid, "chat_id": f"{no}@s.whatsapp.net", "from": f"{no}@s.whatsapp.net",
+                                       "from_name": "HP", "is_from_me": False, "body": teks}})
+
+    def kosongkan():
+        while True:
+            wa._berikut_otomatis = wa._berikut_balas = 0.0
+            if wa.kirim_satu() is None:
+                return
+    return wa, gw, kirim_hook, pesan, kosongkan
+
+
+def test_wa_webhook_balas_otomatis_dan_lapor(siap, monkeypatch):
+    main, o, k, m = siap
+    wa, gw, kirim_hook, pesan, kosongkan = _wa_siap(siap, monkeypatch)
+    data = {"event": "message", "payload": {"id": "X", "chat_id": "6281234567890@s.whatsapp.net", "body": "menu"}}
+    assert kirim_hook(data, tanda=False).status_code == 401
+    assert kirim_hook(data, maju="1.2.3.4").status_code == 403              # lewat nginx (publik) ditolak
+    assert pesan("6281234567890", "MENU", "A1").status_code == 200
+    assert pesan("6281234567890", "MENU", "A1").status_code == 200          # dikirim ulang gateway: diabaikan
+    kosongkan()
+    assert len(gw.terkirim) == 1 and gw.terkirim[0][0] == "6281234567890@s.whatsapp.net"
+    assert "TAGIHAN" in gw.terkirim[0][1]
+    o.post("/api/tagihan/buat?periode=2026-10")
+    pesan("6281234567890", "tagihan", "A2")
+    kosongkan()
+    assert "Oktober 2026" in gw.terkirim[-1][1] and "Total" in gw.terkirim[-1][1]
+    pesan("6281234567890", "LAPOR internet mati sejak pagi", "A3")
+    kosongkan()
+    t = o.get("/api/tiket").json()["tiket"]
+    assert t[0]["username"] == "budi" and t[0]["kategori"] == "Internet mati" and t[0]["dibuat_oleh"] == "wa:6281234567890"
+    assert f"#T{t[0]['id']}" in gw.terkirim[-1][1]
+    pesan("6281234567890", "LAPOR masih mati", "A4")                        # tiket terbuka: jadi catatan, bukan tiket baru
+    kosongkan()
+    assert len(o.get("/api/tiket").json()["tiket"]) == 1 and "masih ditangani" in gw.terkirim[-1][1]
+    # pesan bebas dari nomor tak dikenal: diteruskan ke Telegram + balasan "diterima" sekali saja
+    main._terkirim.clear()
+    pesan("6285700000000", "halo mau pasang baru", "B1")
+    pesan("6285700000000", "di desa sebelah", "B2")
+    kosongkan()
+    assert sum("WA masuk" in x["data"].get("text", "") for x in main._terkirim) == 2
+    assert sum(1 for t, _ in gw.terkirim if t.startswith("6285700000000")) == 1
+    # kotak masuk admin + balasan admin dikirim cepat
+    pc = k.get("/api/wa/percakapan").json()["percakapan"]
+    assert {x["no"] for x in pc} == {"6281234567890", "6285700000000"}
+    assert k.post("/api/wa/kirim", json={"tujuan": "6285700000000@s.whatsapp.net", "teks": "Siap, kami ke sana"}).json()["cepat"]
+    kosongkan()
+    assert gw.terkirim[-1] == ("6285700000000@s.whatsapp.net", "Siap, kami ke sana")
+    isi = k.get("/api/wa/percakapan/isi", params={"tujuan": "6285700000000@s.whatsapp.net"}).json()["pesan"]
+    assert [x["arah"] for x in isi][-1] == "keluar"
+    # mitra tidak punya akses
+    assert m.get("/api/wa/status").status_code == 403
+
+
+def test_wa_kirim_otomatis_anti_blokir(siap, monkeypatch):
+    main, o, k, m = siap
+    wa, gw, kirim_hook, pesan, kosongkan = _wa_siap(siap, monkeypatch)
+    assert k.put("/api/wa/setelan", json={"nilai": {"aktif": "ya"}}).status_code == 403
+    assert o.put("/api/wa/setelan", json={"nilai": {"template_baru": "Tagihan {total}"}}).status_code == 400
+    assert o.put("/api/wa/setelan", json={"nilai": {"batas_harian": "1000"}}).status_code == 400
+    o.post("/api/tagihan/buat?periode=2026-10")                               # tagihan LAMA: tidak dikabari
+    assert o.put("/api/wa/setelan", json={"nilai": {"aktif": "ya", "jam": "0-24"}}).status_code == 200
+    pesan("6281234567890", "halo", "C1")                                     # budi pernah chat -> boleh dikirimi
+    pesan("6281999999999", "halo", "C2")                                     # dwi chat, tapi nomornya "tidak di WA"
+    kosongkan()
+    gw.terkirim.clear()
+    periode = datetime.now().strftime("%Y-%m")
+    o.post(f"/api/tagihan/buat?periode={periode}")
+    assert wa.pindai()["baru"] == 2                                         # budi & dwi; ani belum pernah chat
+    assert wa.pindai()["baru"] == 0                                         # tidak dobel
+    kosongkan()
+    assert len(gw.terkirim) == 1 and gw.terkirim[0][0] == "6281234567890"
+    assert "BERHENTI" in gw.terkirim[0][1] and main._nama_periode(periode) in gw.terkirim[0][1]
+    antre = {x["username"]: x for x in o.get("/api/wa/antrean").json()["pesan"] if x["jenis"] == "baru"}
+    assert antre["dwi"]["status"] == "batal" and "tidak terdaftar" in antre["dwi"]["galat"]
+    # lunas -> terima kasih, tanpa catatan BERHENTI lagi
+    tid = [x["id"] for x in o.get(f"/api/tagihan?periode={periode}").json()["tagihan"] if x["username"] == "budi"][0]
+    o.post(f"/api/tagihan/{tid}/lunas")
+    assert wa.pindai()["lunas"] == 1
+    kosongkan()
+    assert "Terima kasih" in gw.terkirim[-1][1] and "BERHENTI" not in gw.terkirim[-1][1]
+    assert "Oktober 2026" in gw.terkirim[-1][1]                              # sisa tagihan lama disebut
+    # pengingat: hari ini relatif jatuh tempo tertua (Oktober), tidak dikirim bila baru dikabari 2 hari terakhir
+    with main.db() as conn:
+        conn.execute("DELETE FROM wa_keluar")
+        conn.execute("DELETE FROM pengingat")
+        conn.commit()
+    selisih = (datetime.now().date() - datetime(2026, 10, 5).date()).days
+    o.put("/api/wa/setelan", json={"nilai": {"hari_pengingat": "-3,0", "ulang_hari": "0"}})
+    with main.db() as conn:
+        assert wa._pengingat_harian(conn, wa._setelan(conn), datetime.now()) == 0
+        s = wa._setelan(conn) | {"hari_pengingat": "0,3", "ulang_hari": "1"}
+        assert selisih > 3 and wa._pengingat_harian(conn, s, datetime.now()) == 1
+        conn.commit()
+    kosongkan()
+    assert "lewat jatuh tempo" in gw.terkirim[-1][1]
+    tung = {x["username"]: x for x in o.get("/api/tagihan/tunggakan").json()["pelanggan"]}
+    assert tung["budi"]["diingatkan"] and not tung["ani"]["diingatkan"]       # tercatat sebagai sudah diingatkan
+    # BERHENTI dihormati
+    pesan("6281234567890", "BERHENTI", "C3")
+    kosongkan()
+    n = len(gw.terkirim)
+    with main.db() as conn:
+        wa.antre(conn, "6281234567890", "Halo Budi tes", "ingat", wa.P_MASSAL, "budi")
+        conn.commit()
+    kosongkan()
+    assert len(gw.terkirim) == n
+    # tanda bahaya dari WhatsApp: otomatis ditahan, owner tidak bisa melepas lebih awal; balasan tetap jalan
+    pesan("6281234567890", "MULAI", "C4")
+    kirim_hook({"event": "device.temporary_ban", "payload": {"code": 101, "reason": "x", "expires_in_seconds": 3600}})
+    st = o.get("/api/wa/status").json()
+    assert st["jeda"] and "melarang" in st["jeda"] and st["hari_ini"]["batas"] == 20
+    with main.db() as conn:
+        wa.antre(conn, "6281234567890", "Halo Budi tes 2", "baru", wa.P_MASSAL, "budi")
+        conn.commit()
+    kosongkan()
+    assert "Halo Budi tes 2" not in [t for _, t in gw.terkirim] and "aktif lagi" in gw.terkirim[-1][1]
+    assert o.post("/api/wa/jeda/lepas").status_code == 409
+    # otomatis dimatikan: pesan otomatis menunggu, pesan admin tetap terkirim
+    with main.db() as conn:
+        conn.execute("UPDATE wa_setelan SET nilai = '' WHERE kunci = 'jeda_sampai'")
+        conn.commit()
+    o.put("/api/wa/setelan", json={"nilai": {"aktif": "tidak"}})
+    o.post("/api/wa/kirim", json={"username": "ani", "teks": "Halo Ani, info gangguan"})
+    kosongkan()
+    assert gw.terkirim[-1] == ("6281311112222", "Halo Ani, info gangguan")
+    assert "Halo Budi tes 2" not in [t for _, t in gw.terkirim]

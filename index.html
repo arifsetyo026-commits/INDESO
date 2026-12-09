@@ -292,6 +292,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
   <a href="#" onclick="openAlertEvent();return false"><span class="ico">♧</span>Peringatan &amp; Log <span id="alertBadge" class="badge">0</span></a>
    <a href="#" onclick="openHotspot();return false"><span class="ico">⌔</span>Hotspot</a>
    <a href="#" onclick="openTiket();return false"><span class="ico">⚒</span>Tiket Gangguan <span id="tiketBadge" class="badge" style="display:none">0</span></a>
+   <a href="#" onclick="openWA();return false"><span class="ico">✆</span>WhatsApp <span id="waBadge" class="badge" style="display:none" title="pesan WA belum dibaca">0</span></a>
    <a href="#" onclick="openPemasangan();return false"><span class="ico">✎</span>Pemasangan</a>
    <a href="#" onclick="openGudang();return false"><span class="ico">▤</span>Warehouse <span id="gudangBadge" class="badge" style="display:none" title="barang menipis">0</span></a>
   <a href="#" onclick="scrollToSection('history');return false"><span class="ico">◷</span>Riwayat</a>
@@ -558,6 +559,15 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
  <div class="plSub" style="margin-top:8px">Tiket baru langsung dikabarkan ke grup Telegram. Tiket yang belum selesai diingatkan otomatis (atur jamnya di Pengaturan).</div>
 </div></div>
 <div id="tkDetailView" style="display:none"></div>
+</div></div></div>
+<div class="overlay" id="waModal"><div class="modal"><div class="modalHead"><h3>WhatsApp Admin</h3><button class="close" onclick="closeModal('waModal')">Tutup</button></div><div class="modalBody">
+ <div class="blSum"><div class="blBox"><small>Sambungan</small><b id="waStatus">—</b><small id="waNomor"></small></div><div class="blBox"><small>Pesan otomatis hari ini</small><b id="waHari">—</b><small id="waBatas"></small></div><div class="blBox"><small>Pelanggan pernah chat</small><b id="waKenal">—</b><small id="waKenalSub"></small></div></div>
+ <div class="plMsg" id="waPeringatan" style="color:#b42318"></div>
+ <div class="blFilters waTab"><button data-v="masuk" class="on" onclick="waTab('masuk')">Kotak masuk</button><button data-v="antrean" onclick="waTab('antrean')">Pesan keluar</button><button data-v="atur" onclick="waTab('atur')">Sambungan &amp; pengaturan</button></div>
+ <div id="waMasuk"><div id="waPercakapan"></div><div id="waObrolan" style="display:none"></div></div>
+ <div id="waAntrean" style="display:none"><div class="blFilters waAntreFilter"><button data-v="semua" class="on" onclick="waAntre('semua')">Semua</button><button data-v="antri" onclick="waAntre('antri')">Menunggu</button><button data-v="terkirim" onclick="waAntre('terkirim')">Terkirim</button><button data-v="batal" onclick="waAntre('batal')">Dilewati</button><button data-v="gagal" onclick="waAntre('gagal')">Gagal</button></div><div id="waAntreList"></div></div>
+ <div id="waAtur" style="display:none"></div>
+ <div class="plMsg" id="waMsg"></div>
 </div></div></div>
 <div class="overlay" id="alertModal"><div class="modal"><div class="modalHead"><h3>Peringatan &amp; Log Kejadian</h3><button class="close" onclick="closeModal('alertModal')">Tutup</button></div><div class="modalBody">
 <div class="blFilters aeTabs"><button data-t="aktif" class="on" onclick="tabAE('aktif')">Aktif <span id="aeNAktif"></span></button><button data-t="riwayat" onclick="tabAE('riwayat')">Riwayat event</button><button onclick="muatAE()">Muat ulang</button></div>
@@ -923,7 +933,7 @@ window.addEventListener('click',e=>{if(e.target.classList.contains('overlay')&&_
 // Ingat jendela yang sedang terbuka, supaya kalau browser memuat ulang halaman (mis. HP
 // kehabisan memori saat membuka kamera untuk foto nota) jendelanya dibuka lagi.
 const _PEMBUKA={customerModal:()=>openCustomers(),pelangganModal:()=>openPelanggan(),billingModal:()=>openBilling(),kesehatanModal:()=>openKesehatan(),upstreamModal:()=>openUpstream(),
- keuanganModal:()=>openKeuangan(),diagModal:()=>openDiagnosa(),alertModal:()=>openAlertEvent(),settingsModal:()=>openSettings(),tiketModal:()=>openTiket()};
+ keuanganModal:()=>openKeuangan(),diagModal:()=>openDiagnosa(),alertModal:()=>openAlertEvent(),settingsModal:()=>openSettings(),tiketModal:()=>openTiket(),waModal:()=>openWA()};
 function _simpanModalAktif(){
  const buka=[...document.querySelectorAll('.overlay.show')].map(o=>o.id).filter(id=>_PEMBUKA[id]);
  // jendela ditutup: dashboard di belakangnya langsung diperbarui, tidak menunggu jeda 30 detik
@@ -2658,6 +2668,108 @@ function tkPesan(t,ok,id){ const m=$(id||'tkMsg'); m.style.color=ok?'#0b7a3b':'#
 function tkView(v){ $('tkListView').style.display=v==='list'?'block':'none'; $('tkFormView').style.display=v==='form'?'block':'none'; $('tkDetailView').style.display=v==='detail'?'block':'none';
  $('tkJudul').textContent=v==='form'?'Tiket Baru':v==='detail'?'Detail Tiket':'Tiket Gangguan'; if(v==='list') muatTiket(); }
 function openTiket(){ $('tiketModal').classList.add('show'); tkView('list'); }
+// ---------------- WhatsApp admin (indeso/wa.py) ----------------
+const wa={tab:'masuk',antre:'semua',tujuan:null,st:null};
+const WA_JENIS={baru:'Tagihan baru',ingat:'Pengingat',lunas:'Terima kasih lunas',tiket:'Tiket selesai',balasan:'Balasan otomatis',manual:'Pesan admin'};
+const WA_STATUS={antri:'<span class="chip warn">Menunggu</span>',terkirim:'<span class="chip ok">Terkirim</span>',batal:'<span class="chip off">Dilewati</span>',gagal:'<span class="chip bad">Gagal</span>'};
+function waPesan(t,ok){ $('waMsg').style.color=ok?'#0b7a3b':'#b42318'; $('waMsg').textContent=t||''; }
+function openWA(){ $('waModal').classList.add('show'); waTab(wa.tab); }
+function waTab(t){ wa.tab=t; document.querySelectorAll('.waTab button').forEach(b=>b.classList.toggle('on',b.dataset.v===t));
+ $('waMasuk').style.display=t==='masuk'?'':'none'; $('waAntrean').style.display=t==='antrean'?'':'none'; $('waAtur').style.display=t==='atur'?'':'none';
+ waPesan(''); muatWAStatus(); if(t==='masuk'){ wa.tujuan=null; muatPercakapan(); } else if(t==='antrean') muatAntreanWA(); }
+async function muatWAStatus(){
+ try{ const d=await jsonAtauError(await fetch('/api/wa/status',{cache:'no-store'})); wa.st=d; const g=d.gateway;
+  $('waStatus').innerHTML=!g.terpasang?'<span class="turun">belum dipasang</span>':g.masuk?'<span class="naik">tersambung</span>':'<span class="turun">terputus</span>';
+  $('waNomor').textContent=g.nomor?('+'+g.nomor):(g.pesan||'');
+  $('waHari').textContent=d.hari_ini.terkirim+' / '+d.hari_ini.batas;
+  $('waBatas').textContent=(d.setelan.aktif==='ya'?'otomatis nyala':'otomatis mati')+' · '+d.hari_ini.antri+' menunggu'+(d.hari_ini.dalam_jam?'':' · di luar jam kirim');
+  $('waKenal').textContent=d.kontak_kenal; $('waKenalSub').textContent='dari '+d.pelanggan_aktif+' pelanggan aktif'+(d.kontak_berhenti?' · '+d.kontak_berhenti+' minta berhenti':'');
+  $('waPeringatan').textContent=d.jeda?('⚠️ Pesan otomatis ditahan: '+d.jeda):'';
+  setBadgeWA(d.belum_dibaca);
+  if(wa.tab==='atur') renderAturWA();
+ }catch(e){ waPesan('Gagal memuat: '+e.message); }
+}
+function setBadgeWA(n){ const b=$('waBadge'); if(!b) return; b.textContent=n; b.style.display=n?'':'none'; }
+async function cekBadgeWA(){ if(!['owner','admin'].includes(saya.peran)) return; try{ const r=await fetch('/api/wa/ringkas',{cache:'no-store'}); if(r.ok) setBadgeWA((await r.json()).belum_dibaca); }catch(e){} }
+setTimeout(cekBadgeWA,5000); setInterval(()=>{ if(!$('waModal').classList.contains('show')) cekBadgeWA(); },60000);
+async function muatPercakapan(){
+ $('waObrolan').style.display='none'; $('waPercakapan').style.display='';
+ try{ const d=await jsonAtauError(await fetch('/api/wa/percakapan',{cache:'no-store'}));
+  $('waPercakapan').innerHTML=d.percakapan.length?d.percakapan.map(c=>`<div class="plRow" onclick="bukaObrolan(${jsq(c.tujuan)})"><div style="min-width:0"><div class="plName">${esc(c.nama||c.nama_wa||(c.no?'+'+c.no:'tanpa nomor'))}${c.nama?' <span class="plSub">('+esc(c.username)+')</span>':''}</div><div class="plSub">${esc((c.teks||'').slice(0,90))}</div></div><div style="text-align:right"><div class="plSub">${esc((c.waktu||'').slice(5,16))}</div>${c.belum?'<span class="chip info">'+c.belum+' baru</span>':''}</div></div>`).join('')
+   :'<div class="muted">Belum ada pesan masuk. Pesan pelanggan ke nomor WA admin akan muncul di sini.</div>';
+ }catch(e){ $('waPercakapan').innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; }
+}
+async function bukaObrolan(tujuan){
+ wa.tujuan=tujuan; $('waPercakapan').style.display='none'; const box=$('waObrolan'); box.style.display=''; box.innerHTML='<div class="muted">Memuat…</div>';
+ try{ const d=await jsonAtauError(await fetch('/api/wa/percakapan/isi?tujuan='+encodeURIComponent(tujuan),{cache:'no-store'}));
+  box.innerHTML=`<div class="blAksi" style="justify-content:flex-start;margin-bottom:8px"><button class="btnS" onclick="muatPercakapan()">‹ Semua percakapan</button></div>
+   <div style="max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:6px" id="waIsi">${d.pesan.map(m=>`<div style="align-self:${m.arah==='masuk'?'flex-start':'flex-end'};max-width:85%;background:${m.arah==='masuk'?'#f1f5f3':'#dcf5e5'};border-radius:12px;padding:8px 10px;white-space:pre-wrap;font-size:var(--fs-sm)">${esc(m.teks)}<div class="plSub" style="text-align:right">${esc((m.waktu||'').slice(5,16))}${m.arah==='keluar'&&m.status!=='terkirim'?' · '+(WA_STATUS[m.status]||esc(m.status))+(m.galat?' '+esc(m.galat):''):''}</div></div>`).join('')}</div>
+   <div class="plForm" style="margin-top:8px"><textarea id="waBalas" placeholder="Tulis balasan…" maxlength="3000"></textarea><div class="plBtns"><button class="plSave" onclick="kirimBalasWA()">Kirim</button></div></div>`;
+  const isi=$('waIsi'); isi.scrollTop=isi.scrollHeight; muatWAStatus();
+ }catch(e){ box.innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; }
+}
+async function kirimBalasWA(){
+ const teks=$('waBalas').value.trim(); if(!teks) return;
+ try{ const d=await jsonAtauError(await fetch('/api/wa/kirim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tujuan:wa.tujuan,teks})}));
+  waPesan(d.cepat?'Balasan dikirim (beberapa detik lagi).':'Masuk antrean: dikirim di jam kirim dengan jeda aman.',true); bukaObrolan(wa.tujuan);
+ }catch(e){ waPesan(e.message); }
+}
+function waAntre(f){ wa.antre=f; document.querySelectorAll('.waAntreFilter button').forEach(b=>b.classList.toggle('on',b.dataset.v===f)); muatAntreanWA(); }
+async function muatAntreanWA(){
+ try{ const d=await jsonAtauError(await fetch('/api/wa/antrean?status='+wa.antre,{cache:'no-store'}));
+  $('waAntreList').innerHTML=d.pesan.length?d.pesan.map(m=>`<div class="blRow" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${esc(m.nama||(m.no?'+'+m.no:'-'))}</b> <span class="plSub">· ${esc(WA_JENIS[m.jenis]||m.jenis)} · ${esc((m.terkirim||m.dibuat||'').slice(5,16))}</span></div><div>${WA_STATUS[m.status]||esc(m.status)}${m.status==='antri'?` <button class="btnS" onclick="batalWA(${m.id})">Batalkan</button>`:''}</div></div>
+   <div class="plSub" style="white-space:pre-wrap;max-height:4.5em;overflow:hidden">${esc(m.teks)}</div>${m.galat?'<div class="plSub turun">'+esc(m.galat)+'</div>':''}</div>`).join('')
+   :'<div class="muted">Tidak ada pesan.</div>';
+ }catch(e){ $('waAntreList').innerHTML='<div class="muted">Gagal memuat: '+esc(e.message)+'</div>'; }
+}
+async function batalWA(id){ try{ await jsonAtauError(await fetch('/api/wa/antrean/'+id+'/batal',{method:'POST'})); muatAntreanWA(); muatWAStatus(); }catch(e){ waPesan(e.message); } }
+function renderAturWA(){
+ const d=wa.st; if(!d) return; const s=d.setelan, g=d.gateway, owner=saya.peran==='owner';
+ const yt=(k,label,bantu)=>`<label><input type="checkbox" id="waS_${k}" ${s[k]==='ya'?'checked':''} ${owner?'':'disabled'}> ${label}</label>${bantu?'<div class="plSub" style="margin:-2px 0 6px 22px">'+bantu+'</div>':''}`;
+ const tx=(k,label,ph)=>`<div><small>${label}</small><input id="waS_${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}" ${owner?'':'disabled'}></div>`;
+ const tp=(k,label)=>`<label>${label}</label><textarea id="waS_${k}" rows="6" ${owner?'':'disabled'}>${esc(s[k]||'')}</textarea>`;
+ let h='';
+ if(!g.terpasang) h+=`<div class="kuPanel"><b>Gateway WA belum dipasang di VPS.</b><div class="plSub">Jalankan sekali di VPS: <code>sudo bash /opt/indeso/deploy/wa/install.sh</code>, lalu buka lagi halaman ini.</div></div>`;
+ else if(!g.masuk) h+=`<div class="kuPanel"><b>Sambungkan nomor WA admin</b><div class="plSub">Pakai nomor khusus INDESO (WhatsApp Business), bukan nomor pribadi. Di HP nomor itu: WhatsApp → ⋮ → Perangkat tertaut → Tautkan perangkat.</div>
+  ${owner?`<div class="kuBayarForm" style="grid-template-columns:minmax(0,1fr) auto auto"><div><small>Nomor WA admin</small><input id="waNoAdmin" inputmode="tel" placeholder="0812xxxxxxx"></div><button class="btnS go" onclick="sambungWA('kode')">Minta kode tautan</button><button class="btnS" onclick="sambungWA('qr')">Pakai QR</button></div><div id="waSambung" style="margin-top:8px"></div>`:'<div class="plSub">Hanya owner yang bisa menyambungkan.</div>'}</div>`;
+ else h+=`<div class="kuPanel"><b>Tersambung: +${esc(g.nomor||'')}</b>${owner?` <button class="btnS" style="float:right" onclick="putusWA()">Putuskan</button>`:''}<div class="plSub">Jangan login nomor ini di WhatsApp Web/aplikasi lain selain HP-nya sendiri.</div></div>`;
+ h+=`<div class="plForm" style="margin-top:10px">
+  <div class="kuPanel" style="margin-bottom:8px"><b>Pengaman anti-blokir (selalu aktif)</b><div class="plSub">Batas harian naik bertahap untuk nomor baru (minggu 1: 20, minggu 2: 40, minggu 3–4: 80 pesan/hari), jeda acak 40–120 detik antarpesan, istirahat tiap 10 pesan, indikator "mengetik", nomor dicek terdaftar di WA, maksimal 1 pesan tagihan per pelanggan per 2 hari, dan otomatis berhenti bila WhatsApp memberi tanda bahaya. Batas hari ini: <b>${d.hari_ini.batas}</b> pesan.</div></div>
+  ${yt('aktif','<b>Kirim pesan otomatis</b>','Mati = hanya balas chat & pesan admin. Saat dinyalakan, hanya tagihan/pembayaran setelah saat itu yang dikabari.')}
+  ${yt('hanya_kenal','Hanya ke pelanggan yang <b>pernah chat</b> ke nomor ini (sangat disarankan)','Penyebab blokir paling umum adalah pesan ke orang yang belum menyimpan/pernah chat nomor kita. Umumkan nomor ini dan minta pelanggan menyimpan lalu kirim "MENU".')}
+  ${yt('tagihan_baru','Kabar tagihan baru')}${yt('pengingat','Pengingat jatuh tempo')}${yt('kabar_lunas','Terima kasih saat lunas')}${yt('kabar_tiket','Kabar tiket gangguan selesai')}
+  ${yt('balas_otomatis','Balas otomatis perintah TAGIHAN / LAPOR / MENU / BERHENTI')}${yt('teruskan_telegram','Teruskan pesan masuk ke grup Telegram')}
+  <div class="kuBayarForm" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+   ${tx('hari_pengingat','Hari pengingat (relatif jatuh tempo)','-3,0,3,7')}${tx('ulang_hari','Lalu ulangi tiap (hari, 0 = tidak)','7')}
+   ${tx('jam','Jam kirim (mis. 8-20)','8-20')}${tx('batas_harian','Batas harian setelah pemanasan (maks. 300)','150')}
+   ${tx('lokasi','Lokasi yang dikirimi (semua / 1,2)','semua')}${tx('portal_url','Alamat Portal Pelanggan di pesan',location.origin+'/portal')}
+  </div>
+  ${tp('template_baru','Teks tagihan baru')}${tp('template_ingat','Teks pengingat')}${tp('template_lunas','Teks terima kasih lunas')}${tp('template_tiket','Teks tiket selesai')}
+  <div class="plSub">Penanda: {nama} {id} {usaha} {periode} {rincian} {total} {cara_bayar} {portal} {keadaan} {sisa} {tiket} {solusi}. Wajib memuat {nama}. Cara bayar diambil dari Pengaturan.</div>
+  ${owner?`<div class="plBtns"><button class="plSave" onclick="simpanSetelanWA()">Simpan pengaturan WA</button>${d.hari_ini.antri?'<button class="plCancel" onclick="batalSemuaWA()">Batalkan semua antrean</button>':''}${d.jeda&&!/WhatsApp/.test(d.jeda)?'<button class="plCancel" onclick="lepasJedaWA()">Lepas penahanan</button>':''}</div>`:'<div class="plSub">Hanya owner yang bisa mengubah pengaturan WA.</div>'}
+ </div>`;
+ $('waAtur').innerHTML=h;
+}
+async function simpanSetelanWA(){
+ const s=wa.st.setelan, nilai={};
+ for(const k of ['aktif','hanya_kenal','tagihan_baru','pengingat','kabar_lunas','kabar_tiket','balas_otomatis','teruskan_telegram']) nilai[k]=$('waS_'+k).checked?'ya':'tidak';
+ for(const k of ['hari_pengingat','ulang_hari','jam','batas_harian','lokasi','portal_url','template_baru','template_ingat','template_lunas','template_tiket']) nilai[k]=$('waS_'+k).value.trim();
+ if(nilai.hanya_kenal==='tidak'&&s.hanya_kenal==='ya'&&!confirm('Kirim otomatis juga ke pelanggan yang BELUM pernah chat? Ini menaikkan risiko nomor diblokir. Lakukan hanya setelah nomor dipakai beberapa minggu dan sebagian besar pelanggan sudah menyimpan nomornya.')) return;
+ try{ await jsonAtauError(await fetch('/api/wa/setelan',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nilai})})); waPesan('Pengaturan WA disimpan.',true); muatWAStatus(); }catch(e){ waPesan(e.message); }
+}
+async function sambungWA(cara){
+ const box=$('waSambung'); box.innerHTML='<div class="muted">Menghubungi WhatsApp…</div>';
+ try{ const d=await jsonAtauError(await fetch('/api/wa/sambung',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cara,nomor:($('waNoAdmin')||{}).value||''})}));
+  if(d.kode) box.innerHTML=`<div class="kuPanel"><div class="plSub">Di HP nomor admin: WhatsApp → ⋮ → Perangkat tertaut → Tautkan perangkat → <b>Tautkan dengan nomor telepon</b>, lalu masukkan kode:</div><div style="font-size:28px;font-weight:800;letter-spacing:4px;margin:6px 0">${esc(d.kode)}</div><button class="btnS" onclick="muatWAStatus()">Sudah, cek sambungan</button></div>`;
+  else box.innerHTML=`<div class="kuPanel"><div class="plSub">Pindai dengan HP nomor admin (WhatsApp → ⋮ → Perangkat tertaut → Tautkan perangkat). QR berlaku sekitar 1 menit.</div><img src="${esc(d.qr)}" alt="QR WhatsApp" style="width:240px;max-width:100%;image-rendering:pixelated;margin:6px 0"><div><button class="btnS" onclick="sambungWA('qr')">QR baru</button> <button class="btnS" onclick="muatWAStatus()">Sudah, cek sambungan</button></div></div>`;
+ }catch(e){ box.innerHTML='<div class="plSub turun">'+esc(e.message)+'</div>'; }
+}
+async function putusWA(){ if(!confirm('Putuskan nomor WA dari INDESO? Pesan otomatis & balasan berhenti sampai disambungkan lagi.')) return;
+ try{ await jsonAtauError(await fetch('/api/wa/putus',{method:'POST'})); waPesan('Nomor diputus.',true); muatWAStatus(); }catch(e){ waPesan(e.message); } }
+async function batalSemuaWA(){ if(!confirm('Batalkan SEMUA pesan yang sedang menunggu di antrean?')) return;
+ try{ const d=await jsonAtauError(await fetch('/api/wa/antrean/batal-semua',{method:'POST'})); waPesan(d.dibatalkan+' pesan dibatalkan.',true); muatWAStatus(); }catch(e){ waPesan(e.message); } }
+async function lepasJedaWA(){ try{ await jsonAtauError(await fetch('/api/wa/jeda/lepas',{method:'POST'})); waPesan('Penahanan dilepas.',true); muatWAStatus(); }catch(e){ waPesan(e.message); } }
+
 function setTkFilter(v){ tk.filter=v; muatTiket(); }
 async function muatBadgeTiket(){
  try{ const d=await jsonAtauError(await fetch('/api/tiket?status=terbuka&limit=1',{cache:'no-store'})); const n=d.ringkasan.terbuka; $('tiketBadge').textContent=n; $('tiketBadge').style.display=n?'':'none'; }catch(e){}
@@ -4076,7 +4188,7 @@ function bukaMenuHp(){ const sb=document.querySelector('.sidebar'), buka=!sb.cla
 function tutupMenuHp(){ const sb=document.querySelector('.sidebar'); sb.classList.remove('buka'); document.querySelector('.menuBtn').setAttribute('aria-expanded','false'); }
 document.querySelectorAll('#navUtama a').forEach(a=>a.addEventListener('click',tutupMenuHp));
 // Jumlah peringatan + tiket ikut tampil di tombol Menu
-setInterval(()=>{ let n=0; for(const id of ['alertBadge','tiketBadge','onuBaruBadge','gudangBadge']){ const b=document.getElementById(id); if(b&&b.style.display!=='none') n+=parseInt(b.textContent)||0; }
+setInterval(()=>{ let n=0; for(const id of ['alertBadge','tiketBadge','onuBaruBadge','gudangBadge','waBadge']){ const b=document.getElementById(id); if(b&&b.style.display!=='none') n+=parseInt(b.textContent)||0; }
  for(const id of ['menuBadge','menuBadge2']){ const m=document.getElementById(id); if(m){ m.textContent=n?String(n):''; m.style.display=n?'':'none'; } } },1500);
 </script>
 <script>
