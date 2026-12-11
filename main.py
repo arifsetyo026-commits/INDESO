@@ -242,6 +242,8 @@ CONFIG = {
     "USAHA_ALAMAT": "",
     "USAHA_AREA": "",
     "USAHA_WA": "",
+    "PORTAL_PENGUMUMAN": "",          # pengumuman di portal pelanggan (mis. jadwal pemeliharaan); kosong = tidak ada
+    "PORTAL_PENGUMUMAN_SAMPAI": "",   # "YYYY-MM-DD HH:MM": pengumuman hilang sendiri setelah waktu ini; kosong = terus
     "USAHA_EMAIL": "",
     "USAHA_JAM": "Setiap hari 08.00–20.00 WIB",
     "QRIS_NOMINAL": "ya",               # ya = QR di portal berisi nominal tagihan; tidak = QRIS toko asli, nominal diketik
@@ -307,6 +309,9 @@ CONFIG = {
     "UPSTREAM_PENUH_PERSEN": 90,             # pemakaian WAN >= ini dari kapasitas = penuh
     # --- Laporan bandwidth WAN (bahan negosiasi tagihan bandwidth ISP induk) — indeso/bandwidth.py ---
     "BW_PANTAU": "ya",                       # catat counter WAN tiap 5 menit
+    # --- Alert link port turun-naik & PPPoE turun mendadak (tiap 30 detik) — indeso/link.py ---
+    "LINK_ALERT": "ya",
+    "PPPOE_TURUN_MIN": 5,                    # PPPoE aktif turun minimal sekian (dan 30%) dalam 3 menit = alert
     "BW_JAM_PADAT": "19-23",                 # jam padat (jam akhir tidak termasuk)
     "BW_WAN": "",                            # interface WAN ke ISP induk; kosong = UPSTREAM_WAN / default route
     "PUTUS_SENYAP_MALAM": "21-06",    # jam (mulai-selesai) listrik ONU mati tidak dikabarkan per pelanggan; kosong = mati
@@ -3017,6 +3022,7 @@ async def on_startup():
         asyncio.create_task(upstream_loop()),
         asyncio.create_task(bw_loop()),
         asyncio.create_task(wa_loop()),
+        asyncio.create_task(link_loop()),
     ])
     logger.info("Semua background task dimulai: monitor, telegram listener, history logger, daily report.")
 
@@ -3319,6 +3325,13 @@ _PENGATURAN = {
     "LAPORAN_BULANAN_JAM": {"label": "Jam kirim laporan bulanan, tanggal 1 (0-23)", "tipe": "int", "min": 0, "max": 23,
                             "owner": True},
     "NAMA_USAHA": {"label": "Nama usaha (tampil di pesan WA & kwitansi)", "tipe": "teksbebas", "maks": 60},
+    "PORTAL_PENGUMUMAN": {"label": "Pengumuman di portal pelanggan (kosong = tidak ada)", "tipe": "teksbebas", "maks": 300,
+                          "baris": 2, "boleh_kosong": True,
+                          "bantuan": "Contoh: Pemeliharaan jaringan Minggu 14 Des pukul 02.00–03.00, internet putus sebentar. "
+                                     "Gangguan massal tidak perlu ditulis di sini: portal mengumumkannya otomatis."},
+    "PORTAL_PENGUMUMAN_SAMPAI": {"label": "Pengumuman portal tampil sampai (YYYY-MM-DD HH:MM, kosong = terus)",
+                                 "tipe": "teks", "contoh": "2026-12-14 03:00",
+                                 "pola": r"^\s*(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d)?\s*$"},
     "INFO_BAYAR": {"label": "Cara bayar di pesan WA (nomor rekening, QRIS, nama admin)", "tipe": "teksbebas", "maks": 500,
                    "baris": 3, "bantuan": "Contoh: Transfer BRI 1234-01-000123-50-6 a.n. Arif, atau QRIS di kios. "
                                           "Kirim bukti ke nomor ini."},
@@ -3366,6 +3379,12 @@ _PENGATURAN = {
                   "pilihan": ["ya", "tidak"], "owner": True,
                   "bantuan": "Membaca counter byte interface WAN MikroTik pusat tiap 5 menit (sangat ringan). Hasilnya di "
                              "Internet Pusat → Laporan bandwidth."},
+    "LINK_ALERT": {"label": "Alert Telegram link port MikroTik turun-naik & PPPoE aktif turun mendadak", "tipe": "pilihan",
+                   "pilihan": ["ya", "tidak"],
+                   "bantuan": "Dibaca tiap 30 detik (daftar interface + jumlah PPPoE aktif, ringan). Menangkap gangguan "
+                              "singkat, mis. SFP ke OLT putus 1 detik, yang tidak tertangkap alert putus pelanggan."},
+    "PPPOE_TURUN_MIN": {"label": "Alert PPPoE turun mendadak: minimal turun (sesi, dan sedikitnya 30%)", "tipe": "int",
+                        "min": 2, "max": 1000},
     "BW_JAM_PADAT": {"label": "Jam padat untuk laporan bandwidth (mis. 19-23)", "tipe": "teks", "owner": True,
                      "pola": r"^\s*([01]?\d|2[0-3])\s*-\s*([01]?\d|2[0-3])\s*$", "contoh": "19-23",
                      "bantuan": "Jam mulai sampai jam selesai (jam selesai tidak termasuk). 19-23 = pukul 19:00–23:00."},
@@ -9351,7 +9370,50 @@ def portal_saya(request: Request):
                          "online": sesi is not None, "uptime": sesi.uptime if sesi else None, "isolir": isolir},
             "berhenti": p["status"] == "berhenti",
             "tagihan": daftar, "belum_bayar": sum(t["jumlah"] for t in daftar if not t["lunas"]),
-            "usaha": CONFIG["NAMA_USAHA"], "info_bayar": CONFIG["INFO_BAYAR"]}
+            "usaha": CONFIG["NAMA_USAHA"], "info_bayar": CONFIG["INFO_BAYAR"],
+            "gangguan": None if p["status"] == "berhenti" else _gangguan_portal(u),
+            "pengumuman": _pengumuman_portal(),
+            "wa": _wa_link(CONFIG.get("USAHA_WA") or ""), "wa_teks": CONFIG.get("USAHA_WA") or ""}
+
+
+def _gangguan_portal(username: str, sekarang: Optional[datetime] = None) -> Optional[dict]:
+    """Gangguan massal yang sedang berlangsung dan mengenai pelanggan ini, untuk spanduk di portal (supaya pelanggan
+    tidak perlu melapor satu per satu). Dua sumber:
+    - jalur PON yang sama: minimal PUTUS_MASSAL_MIN pelanggan di PON itu putus HAMPIR BERSAMAAN (selisih ≤ satu siklus
+      pemantauan). Pelanggan yang memang sudah lama offline atau mematikan ONU satu per satu tidak membentuk gangguan;
+    - MikroTik lokasinya: jumlah PPPoE aktif turun mendadak (indeso/link.py), hilang sendiri setelah pulih ≥90%."""
+    sekarang = sekarang or datetime.now()
+    pon = (_peta_onu.get(username) or (None,))[0]
+    if pon is not None:
+        jendela = timedelta(seconds=max(CONFIG["POLL_INTERVAL_SECONDS"], 60) + 60)
+        mulai = sorted(st["mulai"] for u, st in list(_putus_aktif.items())
+                       if not st.get("awal") and (_peta_onu.get(u) or (None,))[0] == pon)
+        terbanyak, sejak = 0, None
+        for i, m in enumerate(mulai):
+            n = sum(1 for x in mulai[i:] if x - m <= jendela)
+            if n > terbanyak:
+                terbanyak, sejak = n, m
+        if terbanyak >= CONFIG["PUTUS_MASSAL_MIN"]:
+            return {"jenis": "jalur", "sejak": sejak.strftime("%H:%M"), "jumlah": terbanyak}
+    try:
+        from indeso import link
+        lok = _lokasi_pengguna([username]).get(username, 1) or 1
+        t = (link._pppoe.get(lok) or {}).get("turun")
+    except Exception:
+        t = None
+    if t:
+        return {"jenis": "jaringan", "sejak": t["pada"].strftime("%H:%M"), "jumlah": t["dari"] - t["min"]}
+    return None
+
+
+def _pengumuman_portal(sekarang: Optional[datetime] = None) -> Optional[str]:
+    teks = (CONFIG.get("PORTAL_PENGUMUMAN") or "").strip()
+    sampai = (CONFIG.get("PORTAL_PENGUMUMAN_SAMPAI") or "").strip()
+    if not teks:
+        return None
+    if sampai and (sekarang or datetime.now()) >= datetime.strptime(sampai, "%Y-%m-%d %H:%M"):
+        return None
+    return teks
 
 
 # QRIS & konfirmasi bukti bayar → indeso/qris_bayar.py (dimuat di akhir berkas ini).
@@ -14707,6 +14769,9 @@ app.include_router(_router_redeem)
 from indeso.bandwidth import router as _router_bandwidth  # noqa: E402
 from indeso.bandwidth import bw_loop, ukur_bw  # noqa: E402,F401
 app.include_router(_router_bandwidth)
+
+# Alert link port turun-naik & PPPoE aktif turun mendadak — indeso/link.py.
+from indeso.link import link_loop  # noqa: E402,F401
 
 from indeso.kepatuhan import router as _router_kepatuhan  # noqa: E402
 app.include_router(_router_kepatuhan)
