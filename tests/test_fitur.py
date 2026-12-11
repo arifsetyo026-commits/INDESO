@@ -3478,6 +3478,7 @@ def test_portal_pelanggan(siap, monkeypatch):
     assert p.get("/").status_code == 200 and "Paket &amp; harga" in p.get("/").text           # sesi portal ≠ dashboard
     d = p.get("/api/portal/saya").json()
     assert d["username"] == "budi" and d["internet"]["online"] in (True, False)
+    assert d["gangguan"] is None and d["pengumuman"] is None and "wa" in d
     assert [t["periode"] for t in d["tagihan"]] == ["2026-10"] and d["belum_bayar"] == d["tagihan"][0]["jumlah"]
     # WiFi: nama & jumlah perangkat, tanpa sandi/MAC
     # Slot SSID tambahan bawaan ZTE ("Netsphere_…") tidak tampil di portal dan tidak bisa diganti pelanggan,
@@ -5762,3 +5763,44 @@ def test_alert_link_dan_pppoe_turun(app):
     kirim(29)
     mt.active = dict(list(mt.active.items())[:17])
     assert kirim(30) == []
+
+
+def test_portal_spanduk_gangguan_dan_pengumuman(app):
+    """Spanduk gangguan: hanya bila banyak pelanggan di PON yang sama putus HAMPIR BERSAMAAN (bukan offline lama /
+    satu per satu), atau PPPoE MikroTik lokasinya sedang turun mendadak. Pengumuman admin bisa diberi batas waktu."""
+    main = app
+    from indeso import link
+    t = datetime(2026, 12, 12, 22, 5)
+    main._peta_onu.clear()
+    main._putus_aktif.clear()
+    link._pppoe.clear()
+    for i in range(8):
+        main._peta_onu[f"a{i}"] = ("1/1/1", i)
+    main._peta_onu["lain"] = ("1/1/2", 1)
+    # 5 pelanggan PON 1/1/1 putus satu per satu dalam satu jam (ONU dimatikan) + 3 offline sejak lama: bukan gangguan
+    for i in range(5):
+        main._putus_aktif[f"a{i}"] = {"mulai": t + timedelta(minutes=12 * i), "alert": False, "awal": False}
+    for i in range(5, 8):
+        main._putus_aktif[f"a{i}"] = {"mulai": t, "alert": True, "awal": True}
+    assert main._gangguan_portal("a0", t) is None
+    # 5 putus bersamaan (selisih < satu siklus): gangguan jalur, hanya untuk PON itu
+    for i in range(5):
+        main._putus_aktif[f"a{i}"] = {"mulai": t + timedelta(seconds=40 * (i % 2)), "alert": False, "awal": False}
+    g = main._gangguan_portal("a7", t)
+    assert g == {"jenis": "jalur", "sejak": "22:05", "jumlah": 5}
+    assert main._gangguan_portal("lain", t) is None
+    # PPPoE MikroTik turun mendadak: semua pelanggan lokasi itu
+    link._pppoe[1] = {"riwayat": [], "turun": {"dari": 47, "pada": t, "min": 17}}
+    assert main._gangguan_portal("lain", t)["jenis"] == "jaringan"
+    link._pppoe.clear()
+    main._putus_aktif.clear()
+    # Pengumuman manual, hilang sendiri setelah batas waktu
+    main.CONFIG.update(PORTAL_PENGUMUMAN="Pemeliharaan Minggu 02.00–03.00", PORTAL_PENGUMUMAN_SAMPAI="2026-12-14 03:00")
+    assert main._pengumuman_portal(datetime(2026, 12, 14, 2, 30)) == "Pemeliharaan Minggu 02.00–03.00"
+    assert main._pengumuman_portal(datetime(2026, 12, 14, 3, 0)) is None
+    main.CONFIG["PORTAL_PENGUMUMAN_SAMPAI"] = ""
+    assert main._pengumuman_portal(datetime(2030, 1, 1)) is not None
+    o = klien(main)
+    o.post("/api/setup", json={"username": "owner", "password": "rahasia123"})
+    assert o.put("/api/pengaturan", json={"nilai": {"PORTAL_PENGUMUMAN_SAMPAI": "14-12-2026"}}).status_code == 400
+    assert o.put("/api/pengaturan", json={"nilai": {"PORTAL_PENGUMUMAN_SAMPAI": "2026-12-14 03:00"}}).status_code == 200

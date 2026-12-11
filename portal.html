@@ -177,6 +177,10 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
 .overlay.tutup .modal{animation:m3DialogKeluar .16s var(--md-ease-out) forwards}
 .m3-masuk{animation:m3Masuk .28s var(--md-ease-in) both}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rpl-w{display:none}}
+.spanduk{display:flex;gap:10px;align-items:flex-start;border-radius:16px;padding:12px 14px;margin-top:14px;font-size:var(--fs-sm);line-height:1.45}
+.spanduk i{font-style:normal;font-size:20px;line-height:1.2}.spanduk b{display:block;font-size:var(--fs-md);margin-bottom:2px}
+.spanduk.gangguan{background:#fff4e5;border:1px solid #f3c27a;color:#6b3d00}.spanduk.info{background:#eaf4ff;border:1px solid #b9d6f5;color:#123a63}
+.waBtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:2px 0 12px;padding:11px 12px;border-radius:12px;background:#e7f8ee;border:1px solid #bfe6cd;color:#0b6b35;font-weight:800;font-size:var(--fs-sm);text-decoration:none}
 </style><script src="/static/qrcode.js"></script></head><body>
 <div class="top"><div class="topIn">
  <div class="topRow"><div class="mark">ID</div><div class="judul"><b id="usaha">Internet Desa</b><small><span class="peran">Pelanggan</span><span id="akun">Masuk untuk melihat tagihan &amp; WiFi</span></small></div>
@@ -210,6 +214,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
  </div></div>
 
  <div id="vUtama" style="display:none">
+  <div id="spanduk"></div>
   <div class="tagHero" id="tagHero" style="margin-top:14px"><small id="tagJudul">Tagihan belum dibayar</small><strong id="cTagih">—</strong><span id="cTagihSub"></span><div id="bayar"></div></div>
   <div class="aksiGrid">
    <div class="aksi" onclick="keBagian('tagHero');if(byr.belum&&!byr.buka)bukaBayar()"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg></i>Bayar</div>
@@ -221,7 +226,7 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
   <div class="panel sec" id="secRiwayat"><h3>Riwayat tagihan</h3><div id="jejak"></div><div id="tagihan"><div class="muted">Memuat…</div></div><div class="note" id="infoBayar"></div></div>
   <div class="panel sec form" id="secWifi"><h3>WiFi <span class="n" id="cPerangkat">—</span><span class="sub" id="cPerangkatSub" style="margin:0;font-weight:500"></span></h3><div id="wifi"><div class="muted">Memuat…</div></div><div class="msg" id="wMsg"></div>
    <div class="note">Sandi WiFi tidak bisa ditampilkan karena modem tidak mengirimkannya. Bila lupa, buat sandi baru di sini; semua HP perlu disambungkan ulang dengan sandi baru.</div></div>
-  <div class="panel sec form" id="secLapor"><h3>Lapor gangguan</h3><div id="tiket"></div>
+  <div class="panel sec form" id="secLapor"><h3>Lapor gangguan</h3><a class="waBtn" id="waAdmin" style="display:none" target="_blank" rel="noopener">💬 Chat admin di WhatsApp</a><div id="tiket"></div>
    <label>Jenis masalah</label><select id="tKat"></select>
    <label>Keterangan (opsional)</label><textarea id="tKet" maxlength="1000" placeholder="mis. sejak pagi lampu LOS merah"></textarea>
    <div class="btns"><button class="btn go" onclick="lapor()">Kirim laporan</button></div><div class="msg" id="tMsg"></div></div>
@@ -347,8 +352,15 @@ async function muat(){
  jejakBayar(d.tagihan,dicek);
  $('infoBayar').textContent=d.info_bayar?'Cara bayar lain: '+d.info_bayar:'';
  byr.belum=belum.filter(t=>!dicek.has(t.periode)).length; renderBayar();
+ // Gangguan massal (otomatis) & pengumuman admin: supaya pelanggan tidak perlu melapor/chat satu per satu.
+ gangguan=d.gangguan;
+ if(d.gangguan&&!n.online&&!n.isolir) $('cPaket').textContent='Karena gangguan jaringan · sedang ditangani teknisi';
+ $('spanduk').innerHTML=(d.gangguan?`<div class="spanduk gangguan"><i>⚠️</i><div><b>Sedang ada gangguan jaringan${d.gangguan.jenis==='jalur'?' di jalur kabel wilayah Anda':''}</b>Terdeteksi sejak pukul ${esc(d.gangguan.sejak)} dan sedang ditangani teknisi kami. Anda tidak perlu melapor; internet akan tersambung sendiri setelah perbaikan selesai. Mohon maaf atas ketidaknyamanannya.</div></div>`:'')
+  +(d.pengumuman?`<div class="spanduk info"><i>📢</i><div><b>Pengumuman</b>${esc(d.pengumuman).replace(/\n/g,'<br>')}</div></div>`:'');
+ if(d.wa){ const w=$('waAdmin'); w.href=d.wa+'?text='+encodeURIComponent('Halo admin '+(d.usaha||'')+', saya '+(d.nama||'')+' (ID '+(d.id_pelanggan||d.username)+'). '); w.style.display=''; }
  muatWifi(); muatTiket();
 }
+let gangguan=null;
 // Riwayat tagihan: 4 bulan terbaru dulu, sisanya lewat tombol (ringkasan 12 bulan ada di kotak warna di atasnya).
 let tagihanBaris=[], tagihanSemua=false;
 function tampilTagihan(){
@@ -409,6 +421,8 @@ async function muatTiket(){
  }catch(e){ $('tiket').innerHTML=`<div class="muted">${esc(e.message)}</div>`; }
 }
 async function lapor(){
+ if(gangguan&&['Internet mati','Putus-putus','Internet lambat'].includes($('tKat').value)
+   &&!confirm('Gangguan jaringan di wilayah Anda sudah terdeteksi sejak pukul '+gangguan.sejak+' dan sedang ditangani. Tetap kirim laporan?')) return;
  try{ const r=await api('/api/portal/tiket',{kategori:$('tKat').value,keterangan:$('tKet').value.trim()}); $('tKet').value='';
   pesan('tMsg','Laporan #T'+r.id+' terkirim. Teknisi kami akan segera menindaklanjuti.',true); muatTiket(); }
  catch(e){ pesan('tMsg',e.message); }
