@@ -3480,9 +3480,18 @@ def test_portal_pelanggan(siap, monkeypatch):
     assert d["username"] == "budi" and d["internet"]["online"] in (True, False)
     assert [t["periode"] for t in d["tagihan"]] == ["2026-10"] and d["belum_bayar"] == d["tagihan"][0]["jumlah"]
     # WiFi: nama & jumlah perangkat, tanpa sandi/MAC
+    # Slot SSID tambahan bawaan ZTE ("Netsphere_…") tidak tampil di portal dan tidak bisa diganti pelanggan,
+    # walau ONU melaporkannya Enable=true; di dashboard tetap ada, ditandai "tambahan".
+    wl = acs.dev["ZTEGC1234567"]["InternetGatewayDevice"]["LANDevice"]["1"]["WLANConfiguration"]
+    wl["6"] = {"SSID": {"_value": "Netsphere_A1B2"}, "Enable": {"_value": True}, "Channel": {"_value": 149}}
     w = p.get("/api/portal/wifi").json()
     assert w["tersedia"] and [(x["index"], x["nama"]) for x in w["wifi"]] == [(1, "RUMAH_BUDI"), (5, "RUMAH_BUDI_5G")]
-    assert "mac" not in str(w).lower() and "pass" not in str(w).lower()
+    assert "mac" not in str(w).lower() and "pass" not in str(w).lower() and "netsphere" not in str(w).lower()
+    jumlah_tugas = len(acs.tugas)
+    assert p.post("/api/portal/wifi", json={"index": 6, "nama": "COBA"}).status_code == 404 and len(acs.tugas) == jumlah_tugas
+    adm = {x["index"]: x["tambahan"] for x in main._ringkas_perangkat(acs.dev["ZTEGC1234567"])["wifi"]}
+    assert adm == {1: False, 5: False, 6: True}
+    del wl["6"]
     assert p.post("/api/portal/wifi", json={"index": 1, "nama": "BUDI_BARU", "sandi": "rahasia999"}).json()["status"] == "selesai"
     assert acs.tugas[-1]["parameterValues"][0] == ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", "BUDI_BARU", "xsd:string"]
     assert p.post("/api/portal/wifi", json={"index": 1, "sandi": "pendek"}).status_code == 400
