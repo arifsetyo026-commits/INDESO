@@ -14,7 +14,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .brandTxt small{display:block;margin-top:3px;color:#a8c9b5;font-size:var(--fs-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topBtn{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(117,220,46,.5);background:rgba(255,255,255,.08);color:#fff;font-weight:700;font-size:var(--fs-xs);border-radius:10px;padding:8px 10px;flex:none}
 .topBtn svg{width:15px;height:15px}
-.main{max-width:980px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+.main{max-width:980px;margin:0 auto;padding:14px max(14px,env(safe-area-inset-right)) calc(var(--tinggiNav,calc(68px + env(safe-area-inset-bottom))) + 16px) max(14px,env(safe-area-inset-left))}
 .statusBanner{background:linear-gradient(105deg,#003c20,#006f38 65%,#087f3f);border-radius:15px;padding:15px 16px;color:#fff;display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,2.1fr);gap:15px;align-items:center;box-shadow:0 7px 20px rgba(0,66,34,.18);margin-bottom:12px}
 .statusMain{display:flex;align-items:center;gap:13px;min-width:0}
 .statusIcon{width:58px;height:58px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(145deg,#85e936,#1a9e4d);font-size:var(--fs-2xl);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 4px 12px rgba(0,0,0,.15)}
@@ -685,5 +685,12 @@ async function batalBayar(id){
   BY=await api('/api/wilayah/pelanggan/'+encodeURIComponent(BY.username)+'/tagihan',{cache:'no-store'}); gambarBayar(); muat(); if(TAB==='keu') muatKeuangan(); }
  catch(e){ alert('Gagal: '+e.message); }
 }
+</script>
+<script>
+// Ruang bawah konten = tinggi menu bawah yang sebenarnya (ikut ukuran huruf HP dan area aman layar), supaya baris
+// terakhir tidak tertutup menu.
+(function(){const n=document.querySelector('.botNav'); if(!n) return;
+ const atur=()=>document.documentElement.style.setProperty('--tinggiNav',n.offsetHeight?n.offsetHeight+'px':'0px');
+ atur(); addEventListener('resize',atur); if(window.ResizeObserver) new ResizeObserver(atur).observe(n);})();
 </script>
 </body></html>
