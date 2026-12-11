@@ -9399,7 +9399,7 @@ def portal_wifi(request: Request):
     info = _ringkas_perangkat(doc)
     menit = _lapor_terakhir_menit(info["lapor_terakhir"])
     wifi = [{"index": w["index"], "nama": w["ssid"], "band": w["band"], "aktif": w["aktif"], "perangkat": w["klien"] or 0,
-             "bisa_ganti_sandi": w["bisa_ganti_password"]} for w in info["wifi"]]
+             "bisa_ganti_sandi": w["bisa_ganti_password"]} for w in info["wifi"] if not w["tambahan"]]
     return {"tersedia": True, "wifi": wifi, "perangkat": sum(w["perangkat"] for w in wifi if w["aktif"]),
             "menit_lalu": menit, "diam": menit is not None and menit > _batas_diam_menit()}
 
@@ -9418,6 +9418,9 @@ def portal_ganti_wifi(d: PortalWifiIn, request: Request):
     riwayat = [t for t in _ganti_wifi_portal.get(u, []) if sekarang - t < timedelta(hours=1)]
     if len(riwayat) >= _BATAS_GANTI_WIFI:
         raise HTTPException(status_code=429, detail="Terlalu sering mengganti WiFi. Coba lagi satu jam lagi.")
+    doc = _cari_perangkat(u)
+    if doc and any(w["index"] == d.index and w["tambahan"] for w in _ringkas_perangkat(doc)["wifi"]):
+        raise HTTPException(status_code=404, detail="WiFi tidak ditemukan.")
     hasil = _ganti_wifi(u, WifiIn(index=d.index, ssid=d.nama, password=d.sandi), _oleh(request))
     _ganti_wifi_portal[u] = riwayat + [sekarang]
     return hasil
@@ -11766,6 +11769,9 @@ def _boleh_hapus_wan(wan: list[dict], w: dict, username: str) -> tuple[bool, str
 
 
 _POLA_BACKHAUL = re.compile(r"(?i)^backhaul")
+# Slot SSID tambahan bawaan firmware (mis. ZTE "Netsphere_…"): bukan WiFi pelanggan. Tidak ditampilkan di portal dan
+# tidak dipilih sebagai WiFi utama; di dashboard tetap terlihat (terlipat) dan tetap ikut dicek kesehatan WiFi-nya.
+_POLA_SLOT_TAMBAHAN = re.compile(r"(?i)^netsphere")
 
 
 def _ringkas_perangkat(doc: dict) -> dict:
@@ -11802,7 +11808,8 @@ def _ringkas_perangkat(doc: dict) -> dict:
         wlan.append({"index": int(i), "ssid": ssid, "aktif": _nilai(doc, f"{b}.Enable") in (True, "true", "1", 1),
                      "channel": _nilai(doc, f"{b}.Channel"), "standar": _nilai(doc, f"{b}.Standard"),
                      "band": band, "klien": klien, "bisa_ganti_password": kunci is not None,
-                     "lebar": lebar, "pilihan_lebar": list(_PILIHAN_LEBAR.get(band, ())) if par_lebar else []})
+                     "lebar": lebar, "pilihan_lebar": list(_PILIHAN_LEBAR.get(band, ())) if par_lebar else [],
+                     "tambahan": bool(_POLA_SLOT_TAMBAHAN.match(str(ssid)))})
     host = []
     for i in _anak(doc, f"{_IGD}.LANDevice.1.Hosts.Host"):
         b = f"{_IGD}.LANDevice.1.Hosts.Host.{i}"
@@ -14549,7 +14556,7 @@ def _wifi_utama(wlan: list[dict]) -> list[dict]:
     (slot SSID tambahan/bawaan seperti 'Netsphere_...' tidak ikut diganti namanya)."""
     hasil = []
     for band in ("2,4 GHz", "5 GHz"):
-        calon = sorted((w for w in wlan if w["band"] == band), key=lambda w: (not w["aktif"], w["index"]))
+        calon = sorted((w for w in wlan if w["band"] == band and not w.get("tambahan")), key=lambda w: (not w["aktif"], w["index"]))
         if calon:
             hasil.append(calon[0])
     return hasil
