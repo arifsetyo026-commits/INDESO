@@ -5714,3 +5714,51 @@ def test_wa_kirim_otomatis_anti_blokir(siap, monkeypatch):
     kosongkan()
     assert gw.terkirim[-1] == ("6281311112222", "Halo Ani, info gangguan")
     assert "Halo Budi tes 2" not in [t for _, t in gw.terkirim]
+
+
+def test_alert_link_dan_pppoe_turun(app):
+    """Port fisik turun-naik (link-downs bertambah) dikabarkan, dibatasi 10 menit per port, hidup lagi dikabarkan;
+    PPPoE aktif turun mendadak dikabarkan sekali lalu pulih; restart MikroTik / MikroTik tak terbaca bukan alarm."""
+    main = app
+    from indeso import link
+    link._port.clear()
+    link._pppoe.clear()
+    mt = main._mt
+    mt.interfaces = [
+        {"name": "SFP OLT", "type": "ether", "link-downs": "5", "running": "true", "disabled": "false"},
+        {"name": "ether7", "type": "ether", "link-downs": "0", "running": "false", "disabled": "false"},
+        {"name": "wg-acs", "type": "wg", "running": "true", "disabled": "false"},
+    ]
+    mt.active = {f"u{i}": [{"id": f"*{i}", "address": f"10.0.0.{i}", "uptime": "1h"}] for i in range(20)}
+    t0, m0 = datetime(2026, 12, 12, 20, 0, 0), 1000.0
+    kirim = lambda i: link.pantau_link(t0 + timedelta(seconds=30 * i), m0 + 30 * i)
+    assert kirim(0) == [] and kirim(1) == []                  # patokan; port tak terpakai tidak dikabarkan
+    # SFP OLT putus sesaat: 1 detik, semua PPPoE jatuh lalu login ulang
+    mt.interfaces[0].update({"link-downs": "6", "running": "false"})
+    mt.active = dict(list(mt.active.items())[:4])
+    p = kirim(2)
+    assert len(p) == 2 and "Link SFP OLT turun-naik 1×" in p[0] and "masih MATI" in p[0]
+    assert "PPPoE aktif turun mendadak" in p[1] and "20 → 4" in p[1] and "Bersamaan dengan link" in p[1]
+    mt.interfaces[0]["running"] = "true"
+    mt.active = {f"u{i}": [{"id": f"*{i}", "address": f"10.0.0.{i}", "uptime": "1m"}] for i in range(19)}
+    p = kirim(3)
+    assert len(p) == 2 and "Link SFP OLT hidup lagi" in p[0] and "PPPoE pulih" in p[1] and "Titik terendah 4" in p[1]
+    # Turun-naik lagi dalam 10 menit: ditahan, lalu dijumlahkan di kabar berikutnya
+    mt.interfaces[0]["link-downs"] = "8"
+    assert kirim(4) == []
+    p = kirim(25)
+    assert len(p) == 1 and "turun-naik 2×" in p[0] and "sejak kabar terakhir (20:01)" in p[0]
+    # MikroTik restart: counter mundur = patokan baru, bukan alert
+    mt.interfaces[0]["link-downs"] = "0"
+    assert kirim(26) == []
+    # MikroTik tak terbaca: dilewati, dan setelah terbaca lagi jumlah PPPoE kecil tidak dianggap turun mendadak
+    mt.mati = True
+    assert kirim(27) == []
+    mt.mati = False
+    mt.active = dict(list(mt.active.items())[:3])
+    assert kirim(28) == []
+    # Penurunan kecil (< PPPOE_TURUN_MIN) tidak dikabarkan
+    mt.active = {f"u{i}": [{"id": f"*{i}", "address": f"10.0.0.{i}", "uptime": "1m"}] for i in range(20)}
+    kirim(29)
+    mt.active = dict(list(mt.active.items())[:17])
+    assert kirim(30) == []

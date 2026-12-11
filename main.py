@@ -307,6 +307,9 @@ CONFIG = {
     "UPSTREAM_PENUH_PERSEN": 90,             # pemakaian WAN >= ini dari kapasitas = penuh
     # --- Laporan bandwidth WAN (bahan negosiasi tagihan bandwidth ISP induk) — indeso/bandwidth.py ---
     "BW_PANTAU": "ya",                       # catat counter WAN tiap 5 menit
+    # --- Alert link port turun-naik & PPPoE turun mendadak (tiap 30 detik) — indeso/link.py ---
+    "LINK_ALERT": "ya",
+    "PPPOE_TURUN_MIN": 5,                    # PPPoE aktif turun minimal sekian (dan 30%) dalam 3 menit = alert
     "BW_JAM_PADAT": "19-23",                 # jam padat (jam akhir tidak termasuk)
     "BW_WAN": "",                            # interface WAN ke ISP induk; kosong = UPSTREAM_WAN / default route
     "PUTUS_SENYAP_MALAM": "21-06",    # jam (mulai-selesai) listrik ONU mati tidak dikabarkan per pelanggan; kosong = mati
@@ -3017,6 +3020,7 @@ async def on_startup():
         asyncio.create_task(upstream_loop()),
         asyncio.create_task(bw_loop()),
         asyncio.create_task(wa_loop()),
+        asyncio.create_task(link_loop()),
     ])
     logger.info("Semua background task dimulai: monitor, telegram listener, history logger, daily report.")
 
@@ -3366,6 +3370,12 @@ _PENGATURAN = {
                   "pilihan": ["ya", "tidak"], "owner": True,
                   "bantuan": "Membaca counter byte interface WAN MikroTik pusat tiap 5 menit (sangat ringan). Hasilnya di "
                              "Internet Pusat → Laporan bandwidth."},
+    "LINK_ALERT": {"label": "Alert Telegram link port MikroTik turun-naik & PPPoE aktif turun mendadak", "tipe": "pilihan",
+                   "pilihan": ["ya", "tidak"],
+                   "bantuan": "Dibaca tiap 30 detik (daftar interface + jumlah PPPoE aktif, ringan). Menangkap gangguan "
+                              "singkat, mis. SFP ke OLT putus 1 detik, yang tidak tertangkap alert putus pelanggan."},
+    "PPPOE_TURUN_MIN": {"label": "Alert PPPoE turun mendadak: minimal turun (sesi, dan sedikitnya 30%)", "tipe": "int",
+                        "min": 2, "max": 1000},
     "BW_JAM_PADAT": {"label": "Jam padat untuk laporan bandwidth (mis. 19-23)", "tipe": "teks", "owner": True,
                      "pola": r"^\s*([01]?\d|2[0-3])\s*-\s*([01]?\d|2[0-3])\s*$", "contoh": "19-23",
                      "bantuan": "Jam mulai sampai jam selesai (jam selesai tidak termasuk). 19-23 = pukul 19:00–23:00."},
@@ -14707,6 +14717,9 @@ app.include_router(_router_redeem)
 from indeso.bandwidth import router as _router_bandwidth  # noqa: E402
 from indeso.bandwidth import bw_loop, ukur_bw  # noqa: E402,F401
 app.include_router(_router_bandwidth)
+
+# Alert link port turun-naik & PPPoE aktif turun mendadak — indeso/link.py.
+from indeso.link import link_loop  # noqa: E402,F401
 
 from indeso.kepatuhan import router as _router_kepatuhan  # noqa: E402
 app.include_router(_router_kepatuhan)
