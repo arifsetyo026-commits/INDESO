@@ -1,92 +1,94 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f6fbf3"><title>Masuk — Internet Desa</title><style>
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c3b2e"><meta name="color-scheme" content="light"><title>Masuk — Internet Desa</title><style>
 @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2) format('woff2')}
-:root{--fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:18px;--fs-2xl:22px;--fs-3xl:28px;--font:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;--ink:#163528;--muted:#6e8177;--line:#dce8df;--red:#b42318}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:var(--font);color:var(--ink)}
-body{background:linear-gradient(160deg,#003c20,#006f38 55%,#0a8a45);display:flex;align-items:center;justify-content:center;padding:24px 16px;min-height:100vh}
-.box{width:100%;max-width:380px;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.25);padding:26px 22px}
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:20px}
-.mark{width:44px;height:44px;border-radius:12px;background:#75dc2e;display:grid;place-items:center;color:#06381f;font-weight:900;font-size:var(--fs-lg)}
-.brand b{font-size:var(--fs-lg)}.brand small{display:block;color:var(--muted);font-size:var(--fs-xs);margin-top:2px}
-h1{font-size:var(--fs-xl);margin:0 0 4px}.lead{color:var(--muted);font-size:var(--fs-sm);margin:0 0 16px;line-height:1.5}
-label{display:block;font-size:var(--fs-xs);font-weight:800;color:#4b6355;margin:12px 0 5px}
-input{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;font-size:var(--fs-md);outline:none}
-input:focus{border-color:#07813f;box-shadow:0 0 0 3px rgba(7,129,63,.15)}
-.lihat{display:flex;align-items:center;gap:7px;font-size:var(--fs-xs);color:var(--muted);margin-top:8px;font-weight:600}
-.lihat input{width:auto}
-button{width:100%;margin-top:18px;border:0;border-radius:10px;padding:12px;background:#067d40;color:#fff;font:inherit;font-weight:800;font-size:var(--fs-md);cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-.msg{min-height:18px;margin-top:12px;font-size:var(--fs-sm);font-weight:700;color:var(--red)}
-.note{font-size:var(--fs-xs);color:var(--muted);margin-top:14px;line-height:1.5}
-.pintuLain{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);line-height:1.5}.pintuLain a{color:#067d40;font-weight:800}
-body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media(max-width:760px){input,select,textarea{font-size:16px!important}}
-
-/* ===== Material You (Material Design 3), warna dari benih hijau INDESO #067d40 ===== */
-:root{--md-primary:#006d3a;--md-on-primary:#fff;--md-primary-container:#9df5b4;--md-on-primary-container:#00210d;
---md-secondary:#4f6352;--md-secondary-container:#d1e8d3;--md-on-secondary-container:#0c1f12;
---md-tertiary:#3a656f;--md-tertiary-container:#bdeaf6;--md-on-tertiary-container:#001f26;
---md-error:#ba1a1a;--md-error-container:#ffdad6;--md-on-error-container:#410002;
---md-surface:#f6fbf3;--md-surface-dim:#d6dbd4;--md-c-lowest:#ffffff;--md-c-low:#f0f5ed;--md-c:#eaefe8;--md-c-high:#e4eae2;--md-c-highest:#dfe4dc;
---md-on-surface:#171d18;--md-on-surface-variant:#414941;--md-outline:#717970;--md-outline-variant:#c1c9be;
---md-e1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);--md-e2:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);
---md-e3:0 4px 8px 3px rgba(0,0,0,.15),0 1px 3px rgba(0,0,0,.3);
---bg:var(--md-surface);--ink:var(--md-on-surface);--muted:var(--md-on-surface-variant);--line:var(--md-outline-variant);--shadow:var(--md-e1)}
-html,body{background:var(--md-surface);color:var(--md-on-surface);letter-spacing:.01em}
-::selection{background:var(--md-primary-container)}
-input,select,textarea{border-radius:8px!important;border:1px solid var(--md-outline)!important;background:var(--md-c-lowest);color:var(--md-on-surface)}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--md-primary)!important;outline-offset:-1px;border-color:var(--md-primary)!important;box-shadow:none!important}
-input[type=checkbox],input[type=radio]{accent-color:var(--md-primary);border:0!important}
-body{background:var(--md-surface)!important}
-.box{background:var(--md-c-lowest);border-radius:28px;box-shadow:var(--md-e2);padding:28px 24px}
-.mark{background:var(--md-primary-container);color:var(--md-on-primary-container);border-radius:16px}
-h1{font-size:var(--fs-2xl);font-weight:500}
-label{color:var(--md-on-surface-variant);font-weight:600}
-input{padding:14px 14px!important}
-button{background:var(--md-primary);color:var(--md-on-primary);border-radius:20px;font-weight:600;padding:12px 24px}
-button:hover{box-shadow:var(--md-e1)}
-.msg{color:var(--md-error)}
-.pintuLain{border-top:1px solid var(--md-outline-variant)}.pintuLain a{color:var(--md-primary)}
-
-/* ===== Gerak Material You: state layer, ripple, tekan, dialog, konten masuk ===== */
-:root{--md-ease:cubic-bezier(.2,0,0,1);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
-button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.filters button,.blFilters button,.chip,.card,.connection,.kuPanel,.blBox,.plRow,.row,.blRow,input,select,textarea,.ib,.nb,.lapor,.stat button,.tombol,.kolom{
- transition:background-color .2s var(--md-ease),color .2s var(--md-ease),border-color .2s var(--md-ease),box-shadow .25s var(--md-ease),transform .15s var(--md-ease),outline-color .2s var(--md-ease)}
-button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:active,.tombol:active,.filters button:active,.blFilters button:active,.botNav button:active,.ib:active,.nb:active,.lapor:active{transform:scale(.96)}
-.connection:active,.plRow:active,.stat button:active{transform:scale(.985)}
+:root{--hutan:#0c3b2e;--daun:#1d7a4f;--daunT:#e5f3ea;--lime:#c8f169;--kertas:#f3f1ea;--ink:#15211c;--muted:#5e6b65;--garis:#e4e1d7;--garis2:#d6d2c4;--merah:#b93a2b;--merahT:#fde6e2;
+ --font:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;--md-ease:cubic-bezier(.2,0,0,1);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:var(--font);color:var(--ink);background:var(--kertas);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+a{color:var(--daun);font-weight:700}
+:focus-visible{outline:2px solid var(--daun);outline-offset:2px}
+.kop{position:relative;overflow:hidden;color:#fff;padding:calc(22px + env(safe-area-inset-top)) 20px 92px;
+ background:repeating-radial-gradient(circle at 108% -14%,rgba(200,241,105,.10) 0 1px,transparent 1.5px 30px),radial-gradient(90% 120% at 100% 0,#1d6b4f 0,transparent 60%),linear-gradient(160deg,#0a3326,#0c3b2e 45%,#124d3b)}
+.kopIn{max-width:420px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:11px}
+.mark{width:42px;height:42px;flex:none;border-radius:14px;background:var(--lime);color:var(--hutan);display:grid;place-items:center}.mark svg{width:23px;height:23px}
+.brand b{display:block;font-size:16px;font-weight:800;letter-spacing:-.01em}.brand small{display:block;font-size:12px;color:#a9cbbb;margin-top:1px}
+.kop h1{margin:30px 0 0;font-size:32px;font-weight:850;letter-spacing:-.035em;line-height:1.08}
+.kop h1 em{font-style:normal;color:var(--lime)}
+.kop p{margin:10px 0 0;color:#bcd8ca;font-size:14px;line-height:1.55;max-width:340px}
+.peran{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+.peran span{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#e2f1e8;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.13);border-radius:999px;padding:5px 11px 5px 9px}
+.peran svg{width:14px;height:14px;color:var(--lime)}
+main{flex:1;padding:0 16px}
+.box{position:relative;max-width:420px;margin:-64px auto 0;background:#fff;border:1px solid var(--garis);border-radius:26px;padding:24px 20px 20px;box-shadow:0 1px 0 rgba(21,33,28,.04),0 20px 44px -18px rgba(12,59,46,.35);animation:naik .5s var(--md-ease-in) both}
+.box h2{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.lead{margin:4px 0 4px;color:var(--muted);font-size:13px;line-height:1.5}
+label{display:block;font-size:12px;font-weight:800;color:#45524c;margin:16px 0 6px}
+.isian{position:relative}
+.isian>svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:#8a958f;pointer-events:none;transition:color .2s}
+.isian:focus-within>svg{color:var(--daun)}
+input{width:100%;border:1px solid var(--garis2);border-radius:15px;padding:14px 14px 14px 44px;font:inherit;font-size:16px;outline:none;background:#fcfbf8;color:var(--ink);transition:border-color .2s,box-shadow .2s,background .2s}
+input:focus{border-color:var(--daun);box-shadow:0 0 0 4px rgba(29,122,79,.14);background:#fff}
+input::placeholder{color:#a3aca7}
+input:focus-visible{outline:none}
+#p,#p2{padding-right:52px}
+.mata{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:42px;height:42px;border:0;border-radius:12px;background:transparent;color:#7d8882;display:grid;place-items:center;padding:0;margin:0;cursor:pointer}
+.mata svg{width:20px;height:20px}.mata .tutupMata{display:none}.mata.on .bukaMata{display:none}.mata.on .tutupMata{display:block}.mata.on{color:var(--daun)}
+#tombol{position:relative;width:100%;margin-top:22px;border:0;border-radius:16px;padding:15px;background:var(--hutan);color:#fff;font:inherit;font-weight:800;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;overflow:hidden}
+#tombol svg{width:18px;height:18px;transition:transform .2s var(--md-ease)}#tombol:hover svg{transform:translateX(3px)}
+#tombol:disabled{cursor:wait;opacity:.85}
+#tombol.muat svg{display:none}#tombol.muat::after{content:"";width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:putar .7s linear infinite}
+.msg{margin-top:12px;font-size:13px;font-weight:700;color:var(--merah);line-height:1.45}
+.msg:not(:empty){background:var(--merahT);border-radius:12px;padding:10px 12px}
+.note{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.55}.note:empty{display:none}
+.bantuan{font-size:12px;color:var(--muted);margin-top:14px;text-align:center}
+.pintuLain{display:flex;gap:12px;align-items:center;margin-top:18px;padding:14px;border-radius:18px;background:var(--daunT);color:#24503a;font-size:13px;line-height:1.45;text-decoration:none;font-weight:500}
+.pintuLain .ik{width:38px;height:38px;flex:none;border-radius:12px;background:#fff;color:var(--daun);display:grid;place-items:center}.pintuLain .ik svg{width:19px;height:19px}
+.pintuLain b{display:block;font-size:14px;color:var(--hutan)}.pintuLain .pnh{margin-left:auto;font-size:20px;color:var(--daun)}
+.kaki{text-align:center;font-size:12px;color:#7d8882;padding:22px 16px calc(16px + env(safe-area-inset-bottom));line-height:1.8}.kaki a{color:inherit;font-weight:500}
+.goyang{animation:goyang .4s var(--md-ease)}
+@keyframes goyang{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@keyframes naik{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes putar{to{transform:rotate(360deg)}}
 .rpl-w{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:0}
 .rpl{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:scale(0);animation:rpl .55s var(--md-ease) forwards;pointer-events:none}
 @keyframes rpl{to{transform:scale(1);opacity:0}}
-@keyframes m3Fade{from{opacity:0}to{opacity:1}}
-@keyframes m3Dialog{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
-@keyframes m3DialogKeluar{to{opacity:0;transform:translateY(8px) scale(.97)}}
 @keyframes m3Masuk{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.overlay.show{animation:m3Fade .2s var(--md-ease)}
-.overlay.show .modal{animation:m3Dialog .32s var(--md-ease-in)}
-.overlay.tutup{animation:m3Fade .16s var(--md-ease-out) reverse forwards}
-.overlay.tutup .modal{animation:m3DialogKeluar .16s var(--md-ease-out) forwards}
 .m3-masuk{animation:m3Masuk .28s var(--md-ease-in) both}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rpl-w{display:none}}
+@media(min-width:760px){.kop{padding-top:48px;padding-bottom:110px}.kop h1{font-size:40px}.box{padding:30px 28px 24px}}
 </style></head><body>
+<header class="kop"><div class="kopIn">
+ <div class="brand"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 10.5a11 11 0 0 1 15 0M7.8 13.8a6.4 6.4 0 0 1 8.4 0"/><circle cx="12" cy="17.6" r="1.6" fill="currentColor" stroke="none"/></svg></div><div><b id="usaha">Internet Desa</b><small>Internet rumah untuk desa</small></div></div>
+ <h1 id="judul">Selamat datang <em>kembali</em>.</h1><p id="lead">Satu pintu untuk semua akun. Setelah masuk, Anda otomatis dibawa ke halaman yang sesuai.</p>
+ <div class="peran" id="peran"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Pelanggan</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>Petugas</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>Teknisi</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>Mitra</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 4.5 4h15L21 9M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v7h14v-7"/></svg>Warung</span></div>
+</div></header>
+<main>
 <form class="box" id="form" autocomplete="on">
- <div class="brand"><div class="mark">ID</div><div><b>Internet Desa</b><small>Pelanggan · petugas · teknisi · mitra · warung</small></div></div>
- <h1 id="judul">Masuk</h1><p class="lead" id="lead">Satu pintu untuk semua akun. Anda otomatis dibawa ke halaman yang sesuai.</p>
- <label for="u" id="uLbl">Nama login atau ID pelanggan</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="mis. budi atau 463376-1-0001" required>
- <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
- <div id="ulangWrap" style="display:none"><label for="p2">Ulangi password</label><input id="p2" type="password" autocomplete="new-password"></div>
- <label class="lihat"><input type="checkbox" id="lihat"> Tampilkan password</label>
- <button id="tombol" type="submit">Masuk</button>
+ <h2>Masuk</h2><p class="lead">Pelanggan bisa memakai username atau ID pelanggan.</p>
+ <label for="u" id="uLbl">Username atau ID pelanggan</label><div class="isian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="mis. budi atau 463376-1-0001" required></div>
+ <label for="p">Password</label><div class="isian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input id="p" name="password" type="password" autocomplete="current-password" required>
+  <button type="button" class="mata" id="lihat" aria-label="Tampilkan password" aria-pressed="false"><svg class="bukaMata" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="tutupMata" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button></div>
+ <div id="ulangWrap" style="display:none"><label for="p2">Ulangi password</label><div class="isian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input id="p2" type="password" autocomplete="new-password"></div></div>
+ <button id="tombol" type="submit">Masuk<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
  <div class="msg" id="msg" role="alert"></div>
  <div class="note" id="note"></div>
- <div class="pintuLain" id="pintuLain">Pelanggan yang belum punya akun? <a href="/portal#daftar">Daftar akun pelanggan</a> dengan nomor HP yang terdaftar saat pemasangan.</div>
+ <div class="bantuan" id="bantuan">Lupa password? Hubungi admin untuk mengatur ulang.</div>
+ <a class="pintuLain" id="pintuLain" href="/portal#daftar"><span class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></span><span><b>Pelanggan baru?</b>Daftar akun dengan nomor HP saat pemasangan.</span><span class="pnh">›</span></a>
 </form>
+</main>
 <script>
 const $=id=>document.getElementById(id);
 let setup=false;
-$('lihat').addEventListener('change',e=>{const t=e.target.checked?'text':'password';$('p').type=t;$('p2').type=t;});
+$('lihat').addEventListener('click',()=>{const buka=$('p').type==='password',t=buka?'text':'password';$('p').type=t;$('p2').type=t;
+ $('lihat').classList.toggle('on',buka);$('lihat').setAttribute('aria-pressed',buka);$('lihat').setAttribute('aria-label',buka?'Sembunyikan password':'Tampilkan password');});
+fetch('/api/portal/info').then(r=>r.json()).then(i=>{ if(i.usaha){ $('usaha').textContent=i.usaha; document.title='Masuk — '+i.usaha; }
+ if(i.wa) $('bantuan').innerHTML='Lupa password? <a href="'+String(i.wa).replace(/"/g,'')+'" target="_blank" rel="noopener">Hubungi admin lewat WhatsApp</a>.'; }).catch(()=>{});
 (async()=>{
  try{
   const r=await fetch('/api/setup-status'); const d=await r.json();
   if(d.perlu_setup){
-   setup=true; $('judul').textContent='Buat akun admin pertama'; $('uLbl').textContent='Username'; $('u').placeholder=''; $('pintuLain').style.display='none';
+   setup=true; $('judul').textContent='Buat akun admin pertama'; document.querySelector('.box h2').textContent='Akun admin'; document.querySelector('.box .lead').textContent=''; $('uLbl').textContent='Username'; $('u').placeholder=''; $('pintuLain').style.display='none'; $('peran').style.display='none'; $('bantuan').style.display='none';
    $('lead').textContent='Belum ada akun. Akun yang dibuat sekarang menjadi admin utama.';
    $('ulangWrap').style.display='block'; $('p').autocomplete='new-password'; $('tombol').textContent='Buat akun & masuk';
    $('note').textContent='Password minimal 8 karakter. Akun lain (kasir, teknisi, mitra) bisa ditambahkan nanti dari menu Pengaturan.';
@@ -99,22 +101,22 @@ $('form').addEventListener('submit',async e=>{
  const body={username:$('u').value.trim(),password:$('p').value};
  $('msg').textContent='';
  if(setup&&body.password!==$('p2').value){ $('msg').textContent='Ulangi password tidak sama.'; return; }
- $('tombol').disabled=true;
+ $('tombol').disabled=true; $('tombol').classList.add('muat');
  try{
   const r=await fetch(setup?'/api/setup':'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.detail||('Gagal (HTTP '+r.status+')'));
   location.replace(d.arah||'/');   // pelanggan -> /portal, petugas -> dashboard sesuai peran
- }catch(err){ $('msg').textContent=err.message; $('p').value=''; $('p').focus(); }
- finally{ $('tombol').disabled=false; }
+ }catch(err){ $('msg').textContent=err.message; $('form').classList.remove('goyang'); void $('form').offsetWidth; $('form').classList.add('goyang'); $('p').value=''; $('p').focus(); }
+ finally{ $('tombol').disabled=false; $('tombol').classList.remove('muat'); }
 });
 </script>
-<div style="position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:12px;color:var(--md-on-surface-variant);padding:0 12px"><a href="/" style="color:inherit">Beranda</a> · <a href="/syarat-ketentuan" style="color:inherit">Syarat &amp; Ketentuan</a> · <a href="/kebijakan-privasi" style="color:inherit">Kebijakan Privasi</a> · <a href="/kebijakan-pengembalian-dana" style="color:inherit">Pengembalian Dana</a></div>
+<footer class="kaki"><a href="/">Beranda</a> · <a href="/syarat-ketentuan">Syarat &amp; Ketentuan</a> · <a href="/kebijakan-privasi">Kebijakan Privasi</a> · <a href="/kebijakan-pengembalian-dana">Pengembalian Dana</a></footer>
 <script>
 // ===== Gerak Material You: ripple di titik sentuh, konten yang muncul karena klik masuk dengan halus, dialog keluar =====
 (function(){
  const hemat=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const SASARAN='button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.plRow,.connection,.row .info,.blRow[onclick],.stat button,.ib,.nb,.lapor,.tombol,a.btnS';
+ const SASARAN='button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.plRow,.connection,.row .info,.blRow[onclick],.stat button,.ib,.nb,.lapor,.tombol,a.btnS,.pintuLain';
  let klikTerakhir=0;
  document.addEventListener('pointerdown',e=>{
   klikTerakhir=Date.now(); if(hemat) return;

@@ -2800,7 +2800,7 @@ def setup_admin_pertama(d: LoginIn, request: Request):
 @app.post("/api/login")
 def login(d: LoginIn, request: Request):
     """SATU PINTU MASUK untuk semua akun. Dicoba akun staf dulu (owner/admin/mitra/reseller/admin wilayah); bila
-    bukan, akun Portal Pelanggan (nama login atau ID pelanggan). Jawaban menyebut `arah` tujuan setelah masuk."""
+    bukan, akun Portal Pelanggan (username atau ID pelanggan). Jawaban menyebut `arah` tujuan setelah masuk."""
     username = d.username.strip()
     sekarang = datetime.now()
     ip = _ip(request)
@@ -2829,7 +2829,7 @@ def login(d: LoginIn, request: Request):
         _catat_gagal(f"user:{username.lower()}", sekarang)
         _catat_gagal(f"portal-user:{login_portal.lower()}", sekarang)
         catat_aktivitas(username[:32] or "-", "login_gagal", f"dari {ip}")
-        raise HTTPException(status_code=401, detail="Nama login atau password salah.")
+        raise HTTPException(status_code=401, detail="Username atau password salah.")
     _gagal_login.pop(f"user:{username.lower()}", None)
     if not (r[1] or "").startswith(f"pbkdf2_sha256${_PBKDF2_ITERASI}$"):
         # Password tersimpan dengan iterasi lama: simpan ulang dengan iterasi sekarang.
@@ -2964,6 +2964,8 @@ def tambah_akun(d: AkunIn, request: Request):
         raise HTTPException(status_code=400, detail="Peran harus owner, admin, mitra, reseller, atau wilayah.")
     _cek_password_baru(d.password)
     with db() as conn:
+        if conn.execute("SELECT 1 FROM portal_akun WHERE login = ?", (username,)).fetchone():
+            raise HTTPException(status_code=409, detail="Username sudah dipakai akun Portal Pelanggan.")
         _cek_hak_owner(conn, request, None, d.peran)
         lokasi = _cek_lokasi(conn, d.lokasi or 1) if d.peran in _PERAN_LOKASI else None
         try:
@@ -9311,12 +9313,13 @@ def portal_daftar(d: PortalDaftarIn, request: Request):
         raise HTTPException(status_code=429, detail=f"Terlalu banyak percobaan. Coba lagi dalam {menit} menit.")
     login = d.login.strip()
     if not _POLA_USERNAME.match(login):
-        raise HTTPException(status_code=400, detail="Nama login 3-32 karakter: huruf, angka, titik, minus, garis bawah.")
+        raise HTTPException(status_code=400, detail="Username 3-32 karakter: huruf, angka, titik, minus, garis bawah.")
     if login.startswith(_AWALAN_ID):
         # Login berbentuk ID pelanggan dicadangkan untuk akun yang dibuat admin (login = ID pelanggan itu sendiri).
-        raise HTTPException(status_code=400, detail="Nama login tidak boleh diawali nomor ID pelanggan. Pilih nama lain.")
+        raise HTTPException(status_code=400, detail="Username tidak boleh diawali nomor ID pelanggan. Pilih nama lain.")
     _cek_password_baru(d.password)
     with db() as conn:
+        _cek_login_portal_bebas(conn, login)
         hp = _hp_baku(d.no_hp)
         cocok = [r for r in conn.execute(f"SELECT username, nama, no_hp, {_SQL_ID} AS id_pelanggan FROM pelanggan p "
                                          "WHERE status = 'aktif' AND COALESCE(no_hp, '') != ''").fetchall()
@@ -9341,7 +9344,7 @@ def portal_daftar(d: PortalDaftarIn, request: Request):
                          "VALUES (?,?,?,'menunggu',?,?)", (login, p["username"], _hash_password(d.password),
                                                            _hp_baku(d.no_hp), _sekarang_str()))
         except sqlite3.IntegrityError:
-            raise HTTPException(status_code=409, detail="Nama login sudah dipakai, pilih yang lain.")
+            raise HTTPException(status_code=409, detail="Username sudah dipakai, pilih yang lain.")
         conn.commit()
     catat_aktivitas("portal:" + login, "portal_daftar", f"untuk pelanggan {p['username']} dari {_ip(request)}")
     kirim_telegram_ke(str(CONFIG["TELEGRAM_CHAT_ID"]),
@@ -9351,9 +9354,13 @@ def portal_daftar(d: PortalDaftarIn, request: Request):
 
 
 def _cek_akun_portal(login: str, password: str):
-    """Akun Portal Pelanggan bila password cocok (None bila tidak). Akun yang belum disetujui/nonaktif: ditolak jelas."""
+    """Akun Portal Pelanggan bila password cocok (None bila tidak). Akun yang belum disetujui/nonaktif: ditolak jelas.
+    ID pelanggan (463376-L-NNNN) selalu bisa dipakai masuk, juga setelah pelanggan mengganti usernamenya."""
     with db() as conn:
         r = conn.execute("SELECT login, password_hash, status, wajib_ganti FROM portal_akun WHERE login = ?", (login,)).fetchone()
+        if r is None and re.fullmatch(rf"{_AWALAN_ID}-\d-\d{{4}}", login):
+            r = conn.execute(f"SELECT a.login, a.password_hash, a.status, a.wajib_ganti FROM portal_akun a "
+                             f"JOIN pelanggan p ON p.username = a.pelanggan WHERE {_SQL_ID} = ?", (login,)).fetchone()
     if not (_cek_password(password, r["password_hash"] if r else _HASH_PALSU) and r is not None):
         return None
     if r["status"] != "aktif":
@@ -9373,7 +9380,7 @@ def portal_login(d: LoginIn, request: Request):
     if r is None:
         _catat_gagal(f"portal-ip:{ip}", sekarang)
         _catat_gagal(f"portal-user:{login.lower()}", sekarang)
-        raise HTTPException(status_code=401, detail="Nama login atau password salah.")
+        raise HTTPException(status_code=401, detail="Username atau password salah.")
     _gagal_login.pop(f"portal-user:{login.lower()}", None)
     return _buka_sesi_portal(r, request, sekarang)
 
@@ -9420,6 +9427,56 @@ def portal_ganti_password(d: GantiPasswordIn, request: Request):
         conn.commit()
     _cabut_sesi_portal(login, kecuali=request.cookies.get(_COOKIE_PORTAL, ""))
     return {"ok": True}
+
+
+def _cek_login_portal_bebas(conn, login: str, kecuali: Optional[str] = None) -> None:
+    """Username portal harus unik di SATU PINTU MASUK: tidak sama dengan akun portal lain maupun akun staf
+    (akun staf dicoba lebih dulu di /api/login, jadi nama yang sama membingungkan dan bisa menyamar sebagai petugas)."""
+    if conn.execute("SELECT 1 FROM akun WHERE LOWER(username) = LOWER(?)", (login,)).fetchone() or \
+            conn.execute("SELECT 1 FROM portal_akun WHERE login = ? AND login != ?", (login, kecuali or "")).fetchone():
+        raise HTTPException(status_code=409, detail="Username sudah dipakai, pilih yang lain.")
+
+
+class PortalLoginBaruIn(BaseModel):
+    login: str
+    password: str
+
+
+_ganti_login_portal: dict = {}
+
+
+@app.post("/api/portal/nama-login")
+def portal_ganti_login(d: PortalLoginBaruIn, request: Request):
+    """Pelanggan mengganti username (akun massal memakai ID pelanggan sebagai login). ID pelanggan tetap bisa
+    dipakai masuk. Wajib password sekarang; sesi lain ikut pindah ke nama baru supaya tidak terputus."""
+    lama, sekarang = request.state.portal["login"], datetime.now()
+    baru = d.login.strip()
+    if not _POLA_USERNAME.match(baru):
+        raise HTTPException(status_code=400, detail="Username 3-32 karakter: huruf, angka, titik, minus, garis bawah.")
+    if baru.startswith(_AWALAN_ID):
+        raise HTTPException(status_code=400, detail="Username tidak boleh diawali nomor ID pelanggan. ID pelanggan Anda "
+                                                    "tetap bisa dipakai untuk masuk tanpa diganti.")
+    if baru == lama:
+        raise HTTPException(status_code=400, detail="Username baru sama dengan yang sekarang.")
+    riwayat = [t for t in _ganti_login_portal.get(lama.lower(), []) if sekarang - t < timedelta(days=1)]
+    if len(riwayat) >= 3:
+        raise HTTPException(status_code=429, detail="Username sudah diganti beberapa kali hari ini. Coba lagi besok.")
+    with db() as conn:
+        r = conn.execute("SELECT password_hash FROM portal_akun WHERE login = ?", (lama,)).fetchone()
+        if not r or not _cek_password(d.password, r["password_hash"]):
+            raise HTTPException(status_code=400, detail="Password salah.")
+        # Beda huruf besar/kecil saja (budi -> Budi) boleh: login COLLATE NOCASE, jadi baris sendiri dikecualikan.
+        _cek_login_portal_bebas(conn, baru, kecuali=lama)
+        try:
+            conn.execute("UPDATE portal_akun SET login = ? WHERE login = ?", (baru, lama))
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="Username sudah dipakai, pilih yang lain.")
+        conn.execute("UPDATE portal_sesi SET login = ? WHERE login = ?", (baru, lama))
+        conn.commit()
+    _ganti_login_portal.pop(lama.lower(), None)
+    _ganti_login_portal[baru.lower()] = riwayat + [sekarang]
+    catat_aktivitas("portal:" + baru, "portal_akun", f"username diganti dari {lama} menjadi {baru}")
+    return {"ok": True, "login": baru}
 
 
 @app.get("/api/portal/saya")

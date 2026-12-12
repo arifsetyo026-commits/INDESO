@@ -118,6 +118,9 @@ a{color:var(--daun);font-weight:700}
 .awas{background:var(--amberT);border:1px solid #f0cf8e;border-radius:14px;padding:11px 12px;font-size:13px;line-height:1.5;margin:14px 0 8px;color:#5f3300}
 .qrBox{text-align:center;margin:12px 0;padding:16px;border-radius:18px;background:#f7f6f1;border:1px solid var(--garis)}
 .qrBox svg{width:220px;height:220px;max-width:100%;background:#fff;border-radius:14px;padding:8px;box-shadow:var(--bayang)}
+.loginKini{margin-top:4px;padding:11px 13px;border-radius:14px;background:#f7f6f1;border:1px solid var(--garis)}
+.loginKini small{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.loginKini b{font-size:15px;overflow-wrap:anywhere}
+.akunNav{margin-bottom:12px}.akunNav b{font-size:20px!important;letter-spacing:-.02em}
 .nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.nav b{font-size:17px}
 
 #bayar input[type=file]{width:100%!important;font-size:13px!important;padding:10px;border:1.5px dashed var(--garis2);border-radius:14px;background:#fcfbf8;color:var(--muted)}
@@ -207,7 +210,7 @@ a{color:var(--daun);font-weight:700}
 <header class="kop"><div class="kopIn">
  <div class="baris1"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 10.5a11 11 0 0 1 15 0M7.8 13.8a6.4 6.4 0 0 1 8.4 0"/><circle cx="12" cy="17.6" r="1.6" fill="currentColor" stroke="none"/></svg></div>
   <div class="judul"><b id="usaha">Internet Desa</b><small id="akun">Masuk untuk melihat tagihan &amp; WiFi</small></div>
-  <span id="tombolAkun"><button class="ib" onclick="tampil('pw')" aria-label="Ganti password" title="Ganti password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg></button>
+  <span id="tombolAkun"><button class="ib" onclick="tampil('pw')" aria-label="Pengaturan akun" title="Username &amp; password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg></button>
   <button class="ib" onclick="keluar()" aria-label="Keluar" title="Keluar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></span></div>
  <div class="kepalaUtama" id="kepalaUtama" style="display:none"><div class="sapa" id="hSapa">Selamat datang,</div><span class="nm" id="hNama">—</span>
   <span class="idp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M7 11h2"/></svg><span id="hId"></span></span>
@@ -220,7 +223,7 @@ a{color:var(--daun);font-weight:700}
  <div id="vAuth" class="auth" style="display:none"><div class="panel form">
   <div class="tabs"><button id="tMasuk" onclick="location.href='/login'">Masuk</button><button id="tDaftar" onclick="modeAuth('daftar')">Daftar</button></div>
   <div id="fMasuk">
-   <label>Nama login atau ID pelanggan</label><input id="mLogin" autocapitalize="off" autocomplete="username" placeholder="mis. 463376-1-0001">
+   <label>Username atau ID pelanggan</label><input id="mLogin" autocapitalize="off" autocomplete="username" placeholder="mis. 463376-1-0001">
    <label>Password</label><input id="mPw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')masuk()">
    <div class="btns"><button class="btn go lebar" onclick="masuk()">Masuk</button></div>
    <div class="note" id="lupaPw">Lupa password? Hubungi admin untuk mengatur ulang.</div>
@@ -229,7 +232,7 @@ a{color:var(--daun);font-weight:700}
    <div class="note" style="margin-top:8px">Isi nomor HP yang Anda berikan saat pemasangan internet. Akun bisa dipakai setelah disetujui admin.</div>
    <label>Nomor HP terdaftar</label><input id="dHp" type="tel" inputmode="tel" placeholder="08…">
    <label>ID pelanggan <span style="font-weight:500;color:var(--muted)">(opsional; isi bila satu nomor HP dipakai untuk lebih dari satu sambungan)</span></label><input id="dId" inputmode="numeric" placeholder="463376-…">
-   <label>Buat nama login</label><input id="dLogin" autocapitalize="off" autocomplete="username" placeholder="3–32 huruf/angka">
+   <label>Buat username</label><input id="dLogin" autocapitalize="off" autocomplete="username" placeholder="3–32 huruf/angka">
    <label>Buat password</label><input id="dPw" type="password" autocomplete="new-password" placeholder="minimal 8 karakter">
    <label>Ulangi password</label><input id="dPw2" type="password" autocomplete="new-password">
    <div class="btns"><button class="btn go lebar" onclick="daftar()">Daftar</button></div>
@@ -256,14 +259,25 @@ a{color:var(--daun);font-weight:700}
    <div class="btns"><button class="btn go" style="flex:1;padding:13px;border-radius:14px" onclick="lapor()">Kirim laporan</button></div><div class="msg" id="tMsg"></div></section>
  </div>
 
- <div id="vPw" class="auth" style="display:none"><div class="panel form">
-  <div class="nav"><b>Ganti password</b><button class="btn" id="pKembali" onclick="tampil('utama')">‹ Kembali</button></div>
+ <div id="vPw" class="auth" style="display:none">
+  <div class="nav akunNav"><b>Akun saya</b><button class="btn" id="pKembali" onclick="tampil('utama')">‹ Kembali</button></div>
+ <div class="panel form" id="panelLogin">
+  <div class="nav"><b>Username</b></div>
+  <div class="loginKini"><small>Username sekarang</small><b id="lKini">—</b></div>
+  <div class="note" style="margin-top:8px">Ganti dengan nama yang mudah diingat, mis. <b>budi.rt03</b>. <b>ID pelanggan Anda tetap bisa dipakai untuk masuk</b>, jadi tidak perlu khawatir lupa.</div>
+  <label for="lBaru">Username baru</label><input id="lBaru" autocapitalize="off" autocomplete="username" spellcheck="false" maxlength="32" placeholder="3–32 huruf/angka, titik, minus">
+  <label for="lPw">Password sekarang</label><input id="lPw" type="password" autocomplete="current-password">
+  <div class="btns"><button class="btn go" onclick="gantiLogin()">Simpan username</button></div><div class="msg" id="lMsg"></div>
+ </div>
+ <div class="panel form" id="panelPw" style="margin-top:14px">
+  <div class="nav"><b>Ganti password</b></div>
   <div class="note" id="pWajib" style="display:none;margin-bottom:6px">Selamat datang! Demi keamanan, ganti dulu <b>sandi awal 6 angka</b> yang Anda terima dengan password Anda sendiri (minimal 8 karakter).</div>
   <label id="pLamaLbl">Password lama</label><input id="pLama" type="password" autocomplete="current-password">
   <label>Password baru</label><input id="pBaru" type="password" autocomplete="new-password">
   <label>Ulangi password baru</label><input id="pBaru2" type="password" autocomplete="new-password">
   <div class="btns"><button class="btn go" onclick="gantiPw()">Simpan</button></div><div class="msg" id="pMsg"></div>
- </div></div>
+ </div>
+ </div>
 </main>
 <nav class="bawah" id="navBawah" aria-label="Navigasi portal">
  <button data-ke="atas" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</button>
@@ -281,7 +295,7 @@ const tgl=s=>{if(!s)return '';const [y,m,d]=s.slice(0,10).split('-');return (+d)
 function pesan(id,teks,ok){ const m=$(id); m.style.color=ok?'#0b7a3b':'#b42318'; m.textContent=teks||''; }
 let wajibGanti=false;
 function keBagian(id){ const el=$(id); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); }
-function mintaGanti(){ wajibGanti=true; tampil('pw'); $('pWajib').style.display=''; $('pKembali').style.display='none'; $('pLamaLbl').textContent='Sandi awal (6 angka)'; }
+function mintaGanti(){ wajibGanti=true; tampil('pw'); $('panelLogin').style.display='none'; $('pWajib').style.display=''; $('pKembali').style.display='none'; $('pLamaLbl').textContent='Sandi awal (6 angka)'; }
 async function api(url,body){
  const r=await fetch(url,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const d=await r.json().catch(()=>({}));
@@ -313,8 +327,14 @@ async function keluar(){ if(!confirm('Keluar dari akun ini?')) return; try{ awai
 async function gantiPw(){
  if($('pBaru').value!==$('pBaru2').value){ pesan('pMsg','Ulangi password baru tidak sama.'); return; }
  try{ await api('/api/portal/password',{lama:$('pLama').value,baru:$('pBaru').value}); ['pLama','pBaru','pBaru2'].forEach(i=>$(i).value='');
-  const pertama=wajibGanti; wajibGanti=false; $('pWajib').style.display='none'; $('pKembali').style.display=''; $('pLamaLbl').textContent='Password lama';
+  const pertama=wajibGanti; wajibGanti=false; $('pWajib').style.display='none'; $('panelLogin').style.display=''; $('pKembali').style.display=''; $('pLamaLbl').textContent='Password lama';
   await muat(); pesan('msg',pertama?'Password tersimpan. Selamat datang di portal pelanggan!':'Password berhasil diganti.',true); }catch(e){ pesan('pMsg',e.message); }
+}
+async function gantiLogin(){
+ const baru=$('lBaru').value.trim(); if(!baru){ pesan('lMsg','Isi username baru.'); return; }
+ try{ const r=await api('/api/portal/nama-login',{login:baru,password:$('lPw').value}); $('lBaru').value=''; $('lPw').value='';
+  $('lKini').textContent=r.login; pesan('lMsg','Username diganti. Berikutnya masuk dengan "'+r.login+'" atau ID pelanggan Anda.',true); }
+ catch(e){ pesan('lMsg',e.message); }
 }
 // --- Bayar QRIS & kirim bukti bayar ---
 const byr={buka:false,data:null,belum:0,riwayat:[]};
@@ -363,7 +383,7 @@ async function muat(){
  try{ byr.riwayat=(await api('/api/portal/konfirmasi')).konfirmasi||[]; }catch(e){ byr.riwayat=[]; }
  const dicek=new Set(byr.riwayat.filter(k=>k.status==='menunggu').flatMap(k=>k.periode.split(',')));
  const pertama=$('vUtama').style.display==='none';
- tampil('utama'); $('akun').textContent='Portal pelanggan'; if(d.usaha) $('usaha').textContent=d.usaha;
+ tampil('utama'); $('akun').textContent='Portal pelanggan'; $('lKini').textContent=d.login||'—'; if(d.usaha) $('usaha').textContent=d.usaha;
  if(pertama){ $('vUtama').classList.add('siap'); setTimeout(()=>$('vUtama').classList.remove('siap'),900); }
  dimuat=Date.now();
  const n=d.internet;
