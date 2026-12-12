@@ -4,6 +4,11 @@ Dipasang 22 Oktober 2026 dengan Safe Mode, tanpa memutus pelanggan. RouterOS 7.8
 
 ## 1. Failover Linkbit → Starlink yang mengecek internet
 
+> **Sudah tidak berlaku (dibongkar 13 Desember 2026).** Linkbit dan Starlink sudah tidak dipakai. Failover sekarang
+> Metro → MyRep lewat script `failover-metro` v3 (`deploy/mikrotik/failover-metro-v3.rsc`). Sisa sistem lama sudah
+> dihapus dengan Safe Mode: scheduler dan script `failover-bersih`, netwatch `FAILOVER-METRO` (9.9.9.9), route
+> `FAILOVER utama Linkbit`, dan route `FAILOVER cek internet Metro` (9.9.9.9/32). Bagian ini disimpan sebagai riwayat.
+
 Sebelumnya rute cadangan Starlink hanya aktif bila port atau modem Linkbit mati. Bila modem menyala tapi internet
 Linkbit putus, pelanggan ikut putus.
 
