@@ -36,6 +36,8 @@
 /ip firewall address-list add list=INTERNAL-INDESO address=172.16.36.0/24 comment="segmen Metro"
 /ip firewall address-list add list=INTERNAL-INDESO address=192.168.18.0/24 comment="modem MyRep"
 /ip firewall address-list add list=INTERNAL-INDESO address=10.98.0.0/24 comment="HP teknisi (wghp di VPS)"
+# SENGAJA tidak masuk INTERNAL-INDESO (keputusan pemilik): 10.10.2.0/24 dan 192.168.50.0/24 (juga ada di
+# allowed-ips wgacs VPS) tetap boleh dijangkau pelanggan.
 # Aturan PELANGGAN wajib di ATAS aturan forward statis yang ada: "ONU & INDESO -> ACS" (accept out-interface=wg-acs)
 # menerima SEMUA lalu lintas ke terowongan, jadi drop di urutan bawah tidak akan pernah tercapai.
 {
