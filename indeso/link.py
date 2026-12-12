@@ -9,6 +9,10 @@ ada yang dikabarkan. Modul ini membaca MikroTik tiap 30 detik (ringan: daftar in
    hidup lagi beserta lamanya. Port yang memang tidak dipakai (tidak pernah running) tidak dikabarkan.
 2. Jumlah PPPoE aktif turun mendadak: turun minimal PPPOE_TURUN_MIN sesi dan 30% dari jumlah tertinggi 3 menit
    terakhir. Dikabarkan sekali, lalu kabar pulih saat jumlahnya kembali ≥90% (dengan titik terendahnya).
+3. Script failover Metro (deploy/mikrotik/failover-metro-v3.rsc), bila terpasang (ada global foPutaran): jalur pindah
+   ke MyRep / kembali ke Metro, failover ditahan karena MyRep juga mati, script rusak, dan script MACET (foPutaran
+   tidak bertambah 3 menit = failover otomatis tidak akan terjadi). Ini pengaman satu-satunya kelemahan failover
+   berbasis script dibanding recursive routing: script yang berhenti diam-diam.
 
 Counter yang mundur (MikroTik restart) hanya menjadi patokan baru. MikroTik yang tidak terbaca dilewati: datanya tidak
 dipakai untuk menyimpulkan apa pun.
@@ -28,6 +32,8 @@ _LUPA_TURUN = timedelta(hours=2)
 
 _port: dict = {}                # (lokasi, nama) -> status port
 _pppoe: dict = {}               # lokasi -> {"riwayat": [(mono, n)], "turun": None | dict}
+_fo: dict = {}                  # lokasi -> status script failover terakhir
+_MACET_DETIK = 180
 
 
 def _ya(v) -> bool:
@@ -42,14 +48,37 @@ def _nama_lokasi(lokasi: int) -> str:
     return (r["nama"] if r and r["nama"] else None) or ("Pusat" if lokasi == 1 else f"Lokasi {lokasi}")
 
 
-def _baca(lokasi: int) -> Optional[tuple[list, int]]:
-    """(port fisik [(nama, link_downs, running)], jumlah PPPoE aktif), atau None bila MikroTik tidak terbaca."""
+def _baca_failover(api) -> Optional[dict]:
+    """Status script failover dari variabel global MikroTik, atau None bila script tidak terpasang / tak terbaca."""
+    try:
+        env = {str(r.get("name")): str(r.get("value") or "").strip('"')
+               for r in api.get_resource("/system/script/environment").get()}
+    except Exception:
+        return None
+    try:
+        putaran = int(env["foPutaran"])
+    except (KeyError, ValueError):
+        return None
+    mode = None
+    try:
+        sc = api.get_resource("/system/script").get(name="failover-metro")
+        mode = (sc[0].get("comment") or "").strip() if sc else None
+    except Exception:
+        pass
+    return {"putaran": putaran, "jalur": env.get("foJalur"), "rusak": _ya(env.get("foRusak")),
+            "tahan": _ya(env.get("foTahan")), "mode": mode}
+
+
+def _baca(lokasi: int) -> Optional[tuple[list, int, Optional[dict]]]:
+    """(port fisik [(nama, link_downs, running)], jumlah PPPoE aktif, status failover), atau None bila MikroTik
+    tidak terbaca."""
     try:
         pool = inti._pool(lokasi)
         try:
             api = pool.get_api()
             rows = api.get_resource("/interface").get()
             n = len(api.get_resource("/ppp/active").get())
+            fo = _baca_failover(api)
         finally:
             try:
                 pool.disconnect()
@@ -66,7 +95,7 @@ def _baca(lokasi: int) -> Optional[tuple[list, int]]:
             port.append((r.get("name") or "", int(r.get("link-downs")), _ya(r.get("running"))))
         except (TypeError, ValueError):
             continue
-    return port, n
+    return port, n, fo
 
 
 def _durasi(d: timedelta) -> str:
@@ -141,6 +170,46 @@ def _proses_pppoe(lokasi: int, n: int, sekarang: datetime, mono: float, flap: bo
     return pesan
 
 
+def _proses_failover(lokasi: int, fo: Optional[dict], sekarang: datetime, mono: float) -> list[str]:
+    if fo is None:
+        return []                       # script tidak terpasang / tak terbaca: tidak menyimpulkan apa pun
+    st = _fo.get(lokasi)
+    if st is None:
+        _fo[lokasi] = {"putaran": fo["putaran"], "ubah": mono, "macet": False, "jalur": fo["jalur"],
+                       "rusak": fo["rusak"], "tahan": fo["tahan"], "pindah": None}
+        return []
+    lok, pesan, jam = inti._esc(_nama_lokasi(lokasi)), [], sekarang.strftime("%H:%M:%S")
+    sim = "" if fo["mode"] == "aktif" else " <i>(mode amati: hanya simulasi, jalur tidak dipindah)</i>"
+    if fo["putaran"] != st["putaran"]:
+        if st["macet"]:
+            pesan.append(f"✅ <b>Script failover jalan lagi</b> (MikroTik {lok}, {jam}) · macet ±"
+                         f"{_durasi(timedelta(seconds=mono - st['ubah']))}")
+        st.update(putaran=fo["putaran"], ubah=mono, macet=False)
+    elif not st["macet"] and mono - st["ubah"] >= _MACET_DETIK:
+        st["macet"] = True
+        pesan.append(f"⚠️ <b>Script failover MACET</b> (MikroTik {lok}): tidak berputar ±"
+                     f"{_durasi(timedelta(seconds=mono - st['ubah']))}\nSelama macet, pindah otomatis Metro ⇄ MyRep "
+                     f"<b>tidak akan terjadi</b>. Cek /system scheduler (failover-metro) dan /log.")
+    if fo["jalur"] != st["jalur"] and fo["jalur"] in ("metro", "myrep"):
+        if fo["jalur"] == "myrep":
+            st["pindah"] = sekarang
+            pesan.append(f"🔀 <b>Internet pindah ke MyRep</b>{sim}\nMikroTik {lok} · {jam} · Metro gangguan")
+        else:
+            lama = f" setelah ±{_durasi(sekarang - st['pindah'])} di MyRep" if st["pindah"] else ""
+            pesan.append(f"✅ <b>Internet kembali ke Metro</b>{sim}\nMikroTik {lok} · {jam}{lama}")
+            st["pindah"] = None
+        st["jalur"] = fo["jalur"]
+    if fo["rusak"] and not st["rusak"]:
+        pesan.append(f"❌ <b>Script failover RUSAK</b> (MikroTik {lok}): route CADANGAN-MYREP atau DHCP Metro "
+                     f"tidak ditemukan. Failover otomatis tidak bekerja.")
+    st["rusak"] = fo["rusak"]
+    if fo["tahan"] and not st["tahan"] and fo["jalur"] == "metro":
+        pesan.append(f"⚠️ <b>Metro gangguan, MyRep juga tidak membalas</b> (MikroTik {lok}, {jam})\n"
+                     f"Failover ditahan: tetap di Metro. Cek modem MyRep.")
+    st["tahan"] = fo["tahan"]
+    return pesan
+
+
 def pantau_link(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -> list[str]:
     """Satu putaran pemantauan semua MikroTik yang dipantau. Mengembalikan pesan yang dikirim (untuk tes)."""
     sekarang, mono = sekarang or datetime.now(), time.monotonic() if mono is None else mono
@@ -149,12 +218,13 @@ def pantau_link(sekarang: Optional[datetime] = None, mono: Optional[float] = Non
         hasil = _baca(lokasi)
         if hasil is None:
             _pppoe.pop(lokasi, None)        # data terputus: patokan lama tidak dipakai
+            _fo.pop(lokasi, None)
             continue
-        port, n = hasil
+        port, n, fo = hasil
         downs_lama = {nama: _port[(lokasi, nama)]["downs"] for nama, _, _ in port if (lokasi, nama) in _port}
         pesan_port = _proses_port(lokasi, port, n, sekarang)
         flap = any(nama in downs_lama and d > downs_lama[nama] for nama, d, _ in port)
-        pesan = pesan_port + _proses_pppoe(lokasi, n, sekarang, mono, flap)
+        pesan = pesan_port + _proses_pppoe(lokasi, n, sekarang, mono, flap) + _proses_failover(lokasi, fo, sekarang, mono)
         for p in pesan:
             inti.send_telegram_message(p)
             inti.logger.warning(p.replace("<b>", "").replace("</b>", "").split("\n")[0])

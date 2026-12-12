@@ -59,6 +59,10 @@ class FakeRes:
             rows = [{"name": getattr(self.mt, "identitas", "MikroTik")}]
         elif self.path == "/queue/simple":
             rows = list(getattr(self.mt, "queue", []))
+        elif self.path == "/system/script/environment":
+            rows = list(getattr(self.mt, "env", []))
+        elif self.path == "/system/script":
+            rows = list(getattr(self.mt, "script", []))
         else:
             rows = []
         if "name" in kw:
@@ -5763,6 +5767,64 @@ def test_alert_link_dan_pppoe_turun(app):
     kirim(29)
     mt.active = dict(list(mt.active.items())[:17])
     assert kirim(30) == []
+
+
+def test_pengawas_failover_metro(app):
+    """Script failover v3 diawasi lewat variabel global: pindah/kembali jalur, ditahan, rusak, dan MACET
+    (foPutaran tidak bertambah 3 menit) dikabarkan; tanpa script terpasang tidak ada kabar apa pun."""
+    main = app
+    from indeso import link
+    link._port.clear()
+    link._pppoe.clear()
+    link._fo.clear()
+    mt = main._mt
+    mt.interfaces = []
+    t0, m0 = datetime(2026, 12, 12, 23, 0, 0), 5000.0
+    kirim = lambda i: link.pantau_link(t0 + timedelta(seconds=30 * i), m0 + 30 * i)
+    assert kirim(0) == [] and kirim(1) == []                  # script belum terpasang: diam
+    st = {"foPutaran": 10, "foJalur": "metro", "foRusak": "false", "foTahan": "false"}
+    def env(**ubah):
+        st.update(ubah)
+        mt.env = [{"name": k, "value": str(v)} for k, v in st.items()]
+    mt.script = [{"name": "failover-metro", "comment": "aktif"}]
+    env()
+    assert kirim(2) == []                                     # patokan
+    env(foPutaran=13)
+    assert kirim(3) == []
+    env(foPutaran=16, foJalur="myrep")
+    p = kirim(4)
+    assert len(p) == 1 and "pindah ke MyRep" in p[0] and "amati" not in p[0]
+    env(foPutaran=40, foJalur="metro")
+    p = kirim(14)
+    assert len(p) == 1 and "kembali ke Metro" in p[0] and "5 menit di MyRep" in p[0]
+    # Macet: foPutaran diam 3 menit -> sekali kabar, lalu kabar jalan lagi
+    for i in range(15, 20):
+        assert kirim(i) == []
+    p = kirim(20)
+    assert len(p) == 1 and "MACET" in p[0] and "tidak akan terjadi" in p[0]
+    assert kirim(21) == []
+    env(foPutaran=41)
+    p = kirim(22)
+    assert len(p) == 1 and "jalan lagi" in p[0]
+    # Ditahan (MyRep juga mati) dan rusak: masing-masing sekali
+    env(foPutaran=44, foTahan="true")
+    p = kirim(23)
+    assert len(p) == 1 and "MyRep juga tidak membalas" in p[0]
+    env(foPutaran=47)
+    assert kirim(24) == []
+    env(foPutaran=50, foRusak="true", foTahan="false")
+    p = kirim(25)
+    assert len(p) == 1 and "RUSAK" in p[0]
+    # Mode amati: diberi tanda simulasi
+    mt.script = [{"name": "failover-metro", "comment": "amati"}]
+    env(foPutaran=53, foRusak="false", foJalur="myrep")
+    p = kirim(26)
+    assert len(p) == 1 and "pindah ke MyRep" in p[0] and "mode amati" in p[0]
+    # MikroTik tak terbaca: status dilupakan, tidak ada kabar macet palsu setelahnya
+    mt.mati = True
+    assert kirim(27) == []
+    mt.mati = False
+    assert kirim(28) == [] and kirim(33) == []
 
 
 def test_portal_spanduk_gangguan_dan_pengumuman(app):

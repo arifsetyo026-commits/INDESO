@@ -1,30 +1,19 @@
-# INDESO failover Metro v2.3 "kunci" — MikroTik Temanggung (RouterOS 7.8).
-# Isi: hanya ISI script failover-metro. Sama dengan v2.2 ditambah kunci anti-tumpang-tindih:
-# bila putaran sebelumnya belum selesai (kurang dari 60 detik), putaran baru berhenti tanpa berbuat apa-apa.
-# Kunci yang tertinggal (mis. script terhenti karena error) kedaluwarsa sendiri setelah 60 detik.
-# Logika deteksi, mode (comment amati/aktif), scheduler, mangle, rute, dan netwatch tidak diubah.
-# Prasyarat: v2.2 sudah terpasang (tabel via-myrep, mangle KEMBALI-HALUS).
-# Pasang (Safe Mode): dari VPS  scp /opt/indeso/deploy/mikrotik/failover-metro-v2.3.rsc INDESO@10.99.0.2:
-#                     di MikroTik /import file-name=failover-metro-v2.3.rsc
-# Batalkan: impor ulang failover-metro-v2.2.rsc
+# Hanya ISI script failover-metro v2.2 (tanpa tabel/route/mangle) — untuk membatalkan v3.
+# Impor ulang failover-metro-v2.2.rsc tidak bisa dipakai untuk itu: /import berhenti di "already exists".
+# Pakai: scp ke MikroTik, lalu /import file-name=failover-metro-v2.2-isi.rsc
 /system script set [find name="failover-metro"] source="\
-    \n# INDESO failover Metro v2.3 (kembali halus + kunci). Mode = comment script ini: amati | aktif\
+    \n# INDESO failover Metro v2.2 (kembali halus). Mode = comment script ini: amati | aktif\
     \n:global foJalur\
     \n:global foGagal\
     \n:global foSehat\
     \n:global foTerima\
     \n:global foRusak\
     \n:global foSapu\
-    \n:global foKunci\
     \n:if ([:typeof \$foJalur] = \"nothing\") do={:set foJalur \"metro\"}\
     \n:if ([:typeof \$foGagal] = \"nothing\") do={:set foGagal 0}\
     \n:if ([:typeof \$foSehat] = \"nothing\") do={:set foSehat 0}\
     \n:if ([:typeof \$foSapu] = \"nothing\") do={:set foSapu false}\
-    \n:local kini [/system resource get uptime]\
-    \n:local bebas true\
-    \n:if ([:typeof \$foKunci] = \"time\") do={:if ((\$kini >= \$foKunci) && ((\$kini - \$foKunci) < 60s)) do={:set bebas false}}\
-    \n:if ((\$kini > 2m) && \$bebas) do={\
-    \n  :set foKunci \$kini\
+    \n:if ([/system resource get uptime] > 2m) do={\
     \n  :local mode [/system script get [find name=\"failover-metro\"] comment]\
     \n  :local cad [/ip route find comment=\"CADANGAN-MYREP\"]\
     \n  :local dc [/ip dhcp-client find interface=\"WAN METRO SFP\"]\
@@ -104,6 +93,5 @@
     \n      :log warning \"SAPU-MYREP: sisa koneksi MyRep dibersihkan (Metro sehat 2 jam)\"\
     \n    }\
     \n  }\
-    \n  :set foKunci 0s\
     \n}\
     \n"
