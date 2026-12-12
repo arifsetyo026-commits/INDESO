@@ -1,15 +1,18 @@
 # INDESO failover Metro v3 — MikroTik Temanggung (RouterOS 7.8). Isi: hanya ISI script failover-metro.
 # Dibanding v2.2 (deteksi & "kembali halus" tetap sama):
 #  A. Kunci anti-tumpang-tindih (foKunci, kedaluwarsa 60 detik): putaran baru berhenti selama putaran sebelumnya
-#     belum selesai. Menutup kejadian 12 Des 11:18:15 (log "CEK-METRO gagal" ganda = dua putaran bersamaan).
-#  B. Cek MyRep sebelum pindah (ping 2 root server lewat tabel via-myrep): MyRep juga mati -> tidak pindah,
+#     belum selesai. (Catatan 13 Des: log ganda di detik yang sama ternyata dari aturan logging, script & warning
+#     sama-sama ke disk; bukan dua putaran.)
+#  B. Cek MyRep sebelum pindah (ping 2 root server lewat rute CEK-MYREP): MyRep juga mati -> tidak pindah,
 #     log "FAILOVER DITAHAN". Sedang di MyRep lalu MyRep mati 2 putaran sementara Metro masih membalas
 #     sebagian -> kembali ke Metro. Bila perintah cek error, dianggap MyRep sehat (tidak pernah menghalangi failover).
 #  C. Peredam bolak-balik: pindah ke-3 dalam 30 menit -> syarat kembali naik dari 60 detik ke 5 menit sehat.
+#  D. foPutaran: bertambah tiap putaran selesai; diawasi INDESO (alert Telegram bila script macet 3 menit).
 #  E. (13 Des) "kembali halus" sungguh aktif: di RouterOS 7.8 `find ... disabled=no` tidak pernah cocok (mangle
 #     dianggap tidak ada), diganti `find where ... !disabled`. Saat kembali ke Metro, koneksi MILIK ROUTER yang masih
 #     beralamat MyRep (mis. WireGuard ke VPS) dihapus agar tidak tersangkut; koneksi pelanggan tetap dibiarkan selesai.
-#  D. foPutaran: bertambah tiap putaran selesai; diawasi INDESO (alert Telegram bila script macet 3 menit).
+#     Putaran yang berjalan > 15 detik dicatat "FAILOVER-METRO putaran lambat" (uji 13 Des: pindah ke MyRep baru
+#     100 detik setelah Metro terdeteksi gagal, tanpa error script; catatan ini untuk menemukan penyebabnya).
 # Prasyarat: v2.2 terpasang (tabel via-myrep, route & mangle KEMBALI-HALUS). Mode (comment amati/aktif),
 # scheduler, rute CEK-METRO, dan netwatch tidak diubah.
 # Cek MyRep memakai 2 rute /32 "CEK-MYREP" (192.5.5.241 dan 202.12.27.33 lewat 192.168.18.1%WAN MYREP ETH4) +
@@ -192,6 +195,8 @@
     \n      :log warning \"SAPU-MYREP: sisa koneksi MyRep dibersihkan (Metro sehat 2 jam)\"\
     \n    }\
     \n  }\
+    \n  :local lama ([/system resource get uptime] - \$kini)\
+    \n  :if (\$lama > 15s) do={:log warning (\"FAILOVER-METRO putaran lambat: \" . \$lama . \" (jalur \" . \$foJalur . \", gagal \" . \$foGagal . \")\")}\
     \n  :set foPutaran (\$foPutaran + 1)\
     \n  :set foKunci 0s\
     \n}\
