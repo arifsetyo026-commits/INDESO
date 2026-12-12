@@ -1,197 +1,222 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#006d3a"><title>Internet Desa — Pelanggan</title><style>
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c3b2e"><meta name="color-scheme" content="light"><title>Internet Desa — Pelanggan</title><style>
 @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2) format('woff2')}
-:root{--fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:18px;--fs-2xl:22px;--fs-3xl:28px;--font:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;--g900:#004a27;--g700:#07813f;--lime:#75dc2e;--bg:#eef4ef;--ink:#163528;--muted:#6e8177;--line:#dce8df;--red:#b42318;--amber:#8a5a00;--shadow:0 5px 18px rgba(0,55,28,.09)}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:var(--font);color:var(--ink);background:var(--bg)}button,input,textarea{font:inherit}button{cursor:pointer}
-.top{background:radial-gradient(120% 140% at 100% 0,#0b9a4c 0,transparent 55%),linear-gradient(115deg,#003a1f,#00632f 60%,#07813f);color:#fff;padding:14px 16px 16px;border-radius:0 0 22px 22px;box-shadow:0 8px 24px rgba(0,58,31,.22)}
-.topIn{max-width:860px;margin:0 auto}
-.topRow{display:flex;align-items:center;gap:12px}
-.mark{width:44px;height:44px;flex:none;border-radius:14px;background:var(--lime);display:grid;place-items:center;color:#06381f;font-weight:900;font-size:var(--fs-lg);box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
-.judul{flex:1;min-width:0}.judul b{display:block;font-size:var(--fs-xl);letter-spacing:-.01em;line-height:1.15}
-.judul small{display:flex;align-items:center;gap:6px;margin-top:4px;color:#d4ecdc;font-size:var(--fs-xs);min-width:0}
-.judul small span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.peran{flex:none;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);color:#fff;font-weight:800;font-size:var(--fs-2xs);padding:2px 8px;border-radius:999px;letter-spacing:.04em;text-transform:uppercase}
-.ib{flex:none;width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;display:grid;place-items:center;padding:0}
-.ib:active,.nb:active,.lapor:active{transform:scale(.96)}.ib svg,.lapor svg{width:18px;height:18px}
-.topRow2{display:flex;align-items:center;gap:10px;margin-top:14px}
-.bulan{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:6px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:4px}
-.bulan b{font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nb{width:36px;height:36px;flex:none;border:0;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-size:var(--fs-xl);font-weight:800;line-height:1;padding:0}
-.nb:disabled{opacity:.3}
-.lapor{flex:none;display:flex;align-items:center;gap:6px;height:46px;padding:0 14px;border:0;border-radius:14px;background:#fff;color:#06703a;font-weight:800;font-size:var(--fs-sm)}
-.lapor .n{background:#d92d20;color:#fff;font-size:var(--fs-2xs);font-weight:800;min-width:18px;height:18px;border-radius:999px;display:grid;place-items:center;padding:0 5px}
-.lapor .n:empty{display:none}
-@media(max-width:380px){.lapor .t{display:none}.lapor{padding:0 13px}}
-.wrap{max-width:860px;margin:0 auto;padding:14px 16px 30px}
-.nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.nav b{font-size:var(--fs-md)}
-.btn{border:1px solid #cfe3d6;background:#f3faf5;color:#0b7a3b;font-size:var(--fs-xs);font-weight:800;padding:8px 12px;border-radius:9px}
-.btn:disabled{opacity:.35}
-.btn.go{background:#067d40;border-color:#067d40;color:#fff}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
-.card{background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);padding:12px;min-width:0}
-.card small{display:block;color:var(--muted);font-size:var(--fs-xs)}.card strong{display:block;font-size:var(--fs-xl);margin-top:4px}.card span{display:block;color:var(--muted);font-size:var(--fs-xs);margin-top:3px}
-.card.main{background:linear-gradient(135deg,#e9f9ee,#d3f2dc);border-color:#bfe6cb}.card.main strong{color:#06703a}
-.panel{background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);padding:12px}
-.search{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;outline:none;font-size:var(--fs-md);margin-bottom:10px}
-.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.filters button{border:1px solid var(--line);background:#fff;font-size:var(--fs-xs);font-weight:700;padding:6px 12px;border-radius:999px}
-.filters button.on{background:#067d40;border-color:#067d40;color:#fff}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 4px;border-bottom:1px solid var(--line)}
-.row:last-child{border-bottom:0}.row .info{min-width:0;cursor:pointer;flex:1}
-.name{font-weight:800;font-size:var(--fs-md)}.sub{font-size:var(--fs-xs);color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
-.right{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.qrBox{text-align:center;margin:10px 0}.qrBox svg{width:230px;height:230px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px}
-.awas{background:#fff7e0;border:1px solid #f1d58a;border-radius:10px;padding:10px;font-size:var(--fs-sm);margin:8px 0}
-.chip{font-size:var(--fs-2xs);font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}
-.chip.ok{background:#dcf5e5;color:#0b7a3b}.chip.warn{background:#fff1c9;color:var(--amber)}.chip.bad{background:#fde4e1;color:var(--red)}.chip.off{background:#eef3ef;color:#5f7669}
-.muted{color:var(--muted);font-size:var(--fs-sm);padding:8px 2px}
-.msg{font-size:var(--fs-xs);font-weight:700;margin:6px 0}
-.form label{display:block;font-size:var(--fs-xs);font-weight:800;color:#4b6355;margin:12px 0 4px}
-.form input,.form textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:var(--fs-md);outline:none;background:#fff}
-.form textarea{min-height:70px;resize:vertical}
-.form select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:var(--fs-md);outline:none;background:#fff}
-.btns{display:flex;gap:8px;margin-top:16px}
-.note{font-size:var(--fs-xs);color:var(--muted);line-height:1.55;margin-top:10px}
-@media(max-width:620px){.cards{grid-template-columns:1fr 1fr}.card.main{grid-column:1/-1}.row{align-items:flex-start}}
-body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}@media(max-width:760px){input,select,textarea{font-size:16px!important}}
+:root{
+ --hutan:#0c3b2e;--hutan2:#145a43;--daun:#1d7a4f;--daunT:#e5f3ea;--lime:#c8f169;
+ --kertas:#f3f1ea;--putih:#fff;--ink:#15211c;--muted:#5e6b65;--garis:#e4e1d7;--garis2:#d6d2c4;
+ --amber:#a35200;--amberT:#fff1d6;--merah:#b93a2b;--merahT:#fde6e2;--biru:#1e4f86;--biruT:#e8f0fb;
+ --r:20px;--bayang:0 1px 0 rgba(21,33,28,.04),0 6px 20px -8px rgba(21,33,28,.14);
+ --font:'Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;
+ --ease:cubic-bezier(.2,0,0,1);--md-ease:var(--ease);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--kertas);color:var(--ink);font-family:var(--font);font-size:14px;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}body.tanpaNav{padding-bottom:24px}
+button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+a{color:var(--daun);font-weight:700}
+::selection{background:var(--lime)}
+:focus-visible{outline:2px solid var(--daun);outline-offset:2px}
 
-.auth{max-width:420px;margin:0 auto}
-.tabs{display:flex;gap:6px;margin-bottom:6px}.tabs button{flex:1;border:1px solid var(--line);background:#fff;font-weight:800;font-size:var(--fs-sm);padding:9px;border-radius:10px}
-.tabs button.on{background:#067d40;border-color:#067d40;color:#fff}
-.sec{margin-top:12px}.sec h3{margin:0 0 8px;font-size:var(--fs-lg)}
-.wf{border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-top:8px}
-.wf .atas{display:flex;justify-content:space-between;gap:8px;align-items:center}
-.ok{color:#0b7a3b}.bad{color:var(--red)}
-/* --- tampilan baru --- */
-.wrap a{color:#067d40;font-weight:700}
-.hero{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:16px;margin-top:-4px}
-.halo small{display:block;color:var(--muted);font-size:var(--fs-xs)}.halo b{display:block;font-size:var(--fs-2xl);letter-spacing:-.02em;line-height:1.2}
-.halo span{display:block;color:var(--muted);font-size:var(--fs-xs);margin-top:2px}
-.stat{display:flex;align-items:center;gap:8px;background:#f3faf5;border:1px solid #d5ecdc;border-radius:14px;padding:9px 12px;flex:none;max-width:52%}
-.stat b{display:block;font-size:var(--fs-md)}.stat small{display:block;color:var(--muted);font-size:var(--fs-2xs);line-height:1.35}
-.dot{width:12px;height:12px;border-radius:50%;background:#9db1a5;flex:none;box-shadow:0 0 0 4px rgba(157,177,165,.2)}
-.dot.on{background:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.18)}.dot.off{background:#dc2626;box-shadow:0 0 0 4px rgba(220,38,38,.15)}.dot.iso{background:#d97706;box-shadow:0 0 0 4px rgba(217,119,6,.18)}
-.tagHero{margin-top:12px;border-radius:18px;padding:18px 16px;background:linear-gradient(135deg,#e9f9ee,#cfeedb);border:1px solid #bfe6cb;box-shadow:var(--shadow)}
-.tagHero.utang{background:linear-gradient(135deg,#fff8e6,#ffe9bf);border-color:#f1d58a}
-.tagHero small{display:block;font-size:var(--fs-xs);font-weight:700;color:#4b6355}
-.tagHero strong{display:block;font-size:var(--fs-3xl);letter-spacing:-.02em;margin-top:2px;color:#06703a}.tagHero.utang strong{color:#a15c00}
-.tagHero span{display:block;font-size:var(--fs-xs);color:#5f7268;margin-top:2px}
-.tagHero .btn.go{font-size:var(--fs-sm);padding:11px 16px;border-radius:12px}
-.aksiGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
-.aksi{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px 4px 10px;text-align:center;font-size:var(--fs-2xs);font-weight:800;color:#24463a;cursor:pointer}
-.aksi i{display:grid;place-items:center;width:38px;height:38px;margin:0 auto 6px;border-radius:12px;background:#eaf7ef;color:#067d40}
-.aksi i svg{width:20px;height:20px}.aksi:active{transform:scale(.97)}
-.panel.sec{border-radius:16px;padding:14px}.sec h3{display:flex;align-items:center;gap:8px}
-.sec h3 .n{font-size:var(--fs-2xs);font-weight:800;background:#eaf7ef;color:#067d40;border-radius:999px;padding:2px 9px}
-.wf{border-radius:14px;padding:12px;background:#fbfdfc}
-.wf .ik{width:36px;height:36px;border-radius:11px;background:#eaf7ef;color:#067d40;display:grid;place-items:center;flex:none}.wf .ik svg{width:19px;height:19px}
-.wf .kiri{display:flex;gap:10px;align-items:center;min-width:0}
-.bln{display:flex;gap:10px;align-items:center}.bln .tg{width:40px;height:40px;border-radius:12px;background:#f1f6f2;display:grid;place-items:center;font-size:var(--fs-2xs);font-weight:800;color:#4b6355;text-align:center;line-height:1.1;flex:none}
-@media(max-width:420px){.hero{flex-direction:column;align-items:stretch}.stat{max-width:none}}
+/* ---------- Kepala ---------- */
+.kop{position:relative;overflow:hidden;color:#fff;padding:14px 16px 22px;padding-top:calc(14px + env(safe-area-inset-top));
+ background:repeating-radial-gradient(circle at 108% -14%,rgba(200,241,105,.10) 0 1px,transparent 1.5px 30px),
+  radial-gradient(90% 120% at 100% 0,#1d6b4f 0,transparent 60%),linear-gradient(160deg,#0a3326,#0c3b2e 45%,#124d3b);
+ border-radius:0 0 28px 28px}
+.kopIn{max-width:560px;margin:0 auto;position:relative}
+.baris1{display:flex;align-items:center;gap:11px}
+.mark{width:40px;height:40px;flex:none;border-radius:13px;background:var(--lime);color:var(--hutan);display:grid;place-items:center}
+.mark svg{width:22px;height:22px}
+.judul{flex:1;min-width:0}.judul b{display:block;font-size:16px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.judul small{display:block;font-size:12px;color:#a9cbbb;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:40px;height:40px;flex:none;border-radius:13px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;display:grid;place-items:center;padding:0}
+.ib svg{width:18px;height:18px}.ib:active{transform:scale(.94)}
+#tombolAkun{display:none;gap:8px}
 
-/* ---- desain baru: sambutan & status di kepala hijau, riwayat bayar 12 bulan, halaman masuk ---- */
-.kepalaUtama,.kepalaMasuk{margin-top:16px}
-.kepalaUtama small{display:block;color:#bfe3cb;font-size:var(--fs-xs);font-weight:600}
-.kepalaUtama .nm{display:block;font-size:26px;font-weight:900;letter-spacing:-.02em;line-height:1.15;margin-top:1px}
-.kepalaUtama .idp{display:block;color:#d4ecdc;font-size:var(--fs-xs);margin-top:3px}
-.statNet{display:flex;align-items:center;gap:10px;margin-top:12px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:10px 12px}
-.statNet b{display:block;font-size:var(--fs-md)}.statNet small{display:block;color:#d4ecdc;font-size:var(--fs-xs);margin-top:1px}
-.statNet .dot{flex:none;width:12px;height:12px;border-radius:50%;background:#9fb3a7;box-shadow:0 0 0 4px rgba(255,255,255,.12)}
-.statNet .dot.on{background:#75dc2e;animation:denyut 2s infinite}.statNet .dot.off{background:#f97066}.statNet .dot.iso{background:#ffd27a}
-@keyframes denyut{0%{box-shadow:0 0 0 0 rgba(117,220,46,.6)}70%{box-shadow:0 0 0 9px rgba(117,220,46,0)}100%{box-shadow:0 0 0 0 rgba(117,220,46,0)}}
-.kepalaMasuk h2{margin:0;font-size:22px;letter-spacing:-.01em}
-.kepalaMasuk p{margin:4px 0 0;color:#d4ecdc;font-size:var(--fs-sm)}
-.fitur{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}
-.fitur div{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:8px 4px;text-align:center;font-size:var(--fs-2xs);font-weight:700;color:#e6f5ec}
-.fitur i{display:block;font-style:normal;font-size:18px;margin-bottom:2px}
-.auth .btn.go.lebar{width:100%;padding:13px;font-size:var(--fs-md);border-radius:12px}
-.jejak{margin:2px 0 14px;padding:12px;border-radius:14px;background:#f4f8f5}
-.jejak .ats{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-xs);color:#4b6355}
-.jejak .ats b{font-size:var(--fs-sm);color:var(--ink)}
-.kotak12{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:9px}
-.kotak12 span{height:22px;border-radius:6px;background:#e3ebe5}
-.kotak12 span.jalan{background:#fde7b0}.kotak12 span.tepat{background:#16a34a}.kotak12 span.telat{background:#f2a80f}.kotak12 span.belum{background:#d92d20}.kotak12 span.cek{background:#9fb3a7}
-.kotak12x{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:3px}
-.kotak12x span{text-align:center;font-size:9px;color:#8a9b92}
-.lgd{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:var(--fs-2xs);color:#4b6355}
-.lgd i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.kepalaUtama{margin-top:22px}
+.sapa{font-size:13px;color:#a9cbbb;font-weight:600}
+.nm{display:block;font-size:28px;font-weight:850;letter-spacing:-.03em;line-height:1.1;margin-top:2px;overflow-wrap:anywhere}
+.idp{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:#d7eadf;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 10px 4px 8px;font-feature-settings:'tnum','zero';letter-spacing:.02em}
+.idp svg{width:13px;height:13px;opacity:.8}
 
-/* ===== Material You (Material Design 3), warna dari benih hijau INDESO #067d40 ===== */
-:root{--md-primary:#006d3a;--md-on-primary:#fff;--md-primary-container:#9df5b4;--md-on-primary-container:#00210d;
---md-secondary:#4f6352;--md-secondary-container:#d1e8d3;--md-on-secondary-container:#0c1f12;
---md-tertiary:#3a656f;--md-tertiary-container:#bdeaf6;--md-on-tertiary-container:#001f26;
---md-error:#ba1a1a;--md-error-container:#ffdad6;--md-on-error-container:#410002;
---md-surface:#f6fbf3;--md-surface-dim:#d6dbd4;--md-c-lowest:#ffffff;--md-c-low:#f0f5ed;--md-c:#eaefe8;--md-c-high:#e4eae2;--md-c-highest:#dfe4dc;
---md-on-surface:#171d18;--md-on-surface-variant:#414941;--md-outline:#717970;--md-outline-variant:#c1c9be;
---md-e1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);--md-e2:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);
---md-e3:0 4px 8px 3px rgba(0,0,0,.15),0 1px 3px rgba(0,0,0,.3);
---bg:var(--md-surface);--ink:var(--md-on-surface);--muted:var(--md-on-surface-variant);--line:var(--md-outline-variant);--shadow:var(--md-e1)}
-html,body{background:var(--md-surface);color:var(--md-on-surface);letter-spacing:.01em}
-::selection{background:var(--md-primary-container)}
-input,select,textarea{border-radius:8px!important;border:1px solid var(--md-outline)!important;background:var(--md-c-lowest);color:var(--md-on-surface)}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--md-primary)!important;outline-offset:-1px;border-color:var(--md-primary)!important;box-shadow:none!important}
-input[type=checkbox],input[type=radio]{accent-color:var(--md-primary);border:0!important}
-/* --- Halaman aplikasi HP (portal pelanggan, mitra, reseller): top app bar MD3 --- */
-.top{background:var(--md-primary)!important;border-radius:0 0 28px 28px;box-shadow:none}
-.mark{background:var(--md-primary-container);color:var(--md-on-primary-container);border-radius:16px;box-shadow:none}
-.judul small{color:rgba(255,255,255,.82)}
-.peran{background:rgba(255,255,255,.16);border:0;border-radius:8px}
-.ib,.nb{border:0;background:rgba(255,255,255,.16);border-radius:20px}
-.bulan{background:rgba(0,0,0,.14);border:0;border-radius:28px}
-.lapor{background:var(--md-primary-container);color:var(--md-on-primary-container);border-radius:16px}
-.lapor .n{background:var(--md-error)}
-.card,.panel{background:var(--md-c-lowest);border:0;border-radius:24px;box-shadow:var(--md-e1)}
-.card.main{background:var(--md-primary-container);border:0}.card.main strong{color:var(--md-on-primary-container)}
-.btn{background:var(--md-secondary-container);color:var(--md-on-secondary-container);border:0;border-radius:20px;font-weight:600;padding:9px 16px}
-.btn.go{background:var(--md-primary);color:var(--md-on-primary)}
-.btn:hover{box-shadow:var(--md-e1)}
-.filters button{border:1px solid var(--md-outline);background:transparent;color:var(--md-on-surface-variant);border-radius:8px;font-weight:600;padding:7px 14px}
-.filters button.on{background:var(--md-secondary-container);border-color:var(--md-secondary-container);color:var(--md-on-secondary-container)}
-.filters button.on::before{content:"✓ ";font-weight:800}
-.chip{border-radius:8px;font-weight:600}
-.chip.ok{background:var(--md-primary-container);color:var(--md-on-primary-container)}
-.chip.bad{background:var(--md-error-container);color:var(--md-on-error-container)}
-.row{border-bottom:1px solid var(--md-outline-variant)}
-.awas{background:#fff8e1;border:0;border-radius:16px}
-.stat button{border:0!important;border-radius:20px!important;background:var(--md-c-lowest)!important;box-shadow:var(--md-e1)}
-.stat button.on{background:var(--md-secondary-container)!important}
-.komisi{border-radius:20px}
-.progres .bar,.bar{border-radius:99px}
+.koneksi{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(6px)}
+.koneksi .teks{flex:1;min-width:0}.koneksi .teks b{display:block;font-size:15px;font-weight:800}
+.koneksi .teks small{display:block;font-size:12px;color:#bcd8ca;margin-top:2px;line-height:1.35}
+.laju{flex:none;text-align:right;padding-left:12px;border-left:1px solid rgba(255,255,255,.14)}
+.laju b{display:block;font-size:24px;font-weight:850;letter-spacing:-.03em;line-height:1;color:var(--lime)}
+.laju small{display:block;font-size:10px;font-weight:700;color:#a9cbbb;text-transform:uppercase;letter-spacing:.08em;margin-top:3px;max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Ikon sinyal: lengkung menyala bergantian saat online */
+.dot{position:relative;width:42px;height:42px;flex:none;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.08);color:#9fb3a7}
+.dot svg{width:24px;height:24px}.dot path,.dot circle{transition:opacity .3s}
+.dot.on{background:rgba(200,241,105,.16);color:var(--lime)}
+.dot.on .a1{animation:sinyal 1.8s infinite}.dot.on .a2{animation:sinyal 1.8s .3s infinite}.dot.on .a3{animation:sinyal 1.8s .6s infinite}
+.dot.off{background:rgba(249,112,102,.16);color:#ff9b91}.dot.off .a2,.dot.off .a3{opacity:.25}
+.dot.iso{background:rgba(255,210,122,.16);color:#ffd27a}.dot.iso .a3{opacity:.25}
+@keyframes sinyal{0%,100%{opacity:1}50%{opacity:.35}}
 
-/* ===== Gerak Material You: state layer, ripple, tekan, dialog, konten masuk ===== */
-:root{--md-ease:cubic-bezier(.2,0,0,1);--md-ease-in:cubic-bezier(.05,.7,.1,1);--md-ease-out:cubic-bezier(.3,0,.8,.15)}
-button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.filters button,.blFilters button,.chip,.card,.connection,.kuPanel,.blBox,.plRow,.row,.blRow,input,select,textarea,.ib,.nb,.lapor,.stat button,.tombol,.kolom{
- transition:background-color .2s var(--md-ease),color .2s var(--md-ease),border-color .2s var(--md-ease),box-shadow .25s var(--md-ease),transform .15s var(--md-ease),outline-color .2s var(--md-ease)}
-button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:active,.tombol:active,.filters button:active,.blFilters button:active,.botNav button:active,.ib:active,.nb:active,.lapor:active{transform:scale(.96)}
-.connection:active,.plRow:active,.stat button:active{transform:scale(.985)}
+.kepalaMasuk{margin-top:22px}
+.kepalaMasuk h2{margin:0;font-size:26px;font-weight:850;letter-spacing:-.03em}
+.kepalaMasuk p{margin:6px 0 0;color:#bcd8ca;font-size:13px;line-height:1.5}
+.fitur{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
+.fitur div{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:14px;padding:10px 4px;text-align:center;font-size:11px;font-weight:700;color:#e6f5ec}
+.fitur i{display:block;font-style:normal;font-size:18px;margin-bottom:3px}
+
+/* ---------- Isi ---------- */
+.wrap{max-width:560px;margin:0 auto;padding:0 16px}
+#vUtama{margin-top:-2px}
+.panel{background:var(--putih);border:1px solid var(--garis);border-radius:var(--r);box-shadow:var(--bayang);padding:16px}
+.sec{margin-top:14px;scroll-margin-top:12px}
+.secJudul{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.secJudul .ik{width:34px;height:34px;flex:none;border-radius:11px;background:var(--daunT);color:var(--daun);display:grid;place-items:center}
+.secJudul .ik svg{width:18px;height:18px}
+.secJudul h3{margin:0;font-size:17px;font-weight:800;letter-spacing:-.01em;flex:1}
+.secJudul .n{font-size:11px;font-weight:800;background:var(--daunT);color:var(--daun);border-radius:999px;padding:3px 9px}
+.secJudul .sub{margin:0}
+
+/* Spanduk */
+.spanduk{display:flex;gap:12px;align-items:flex-start;border-radius:18px;padding:13px 14px;margin-top:14px;font-size:13px;line-height:1.5;border:1px solid}
+.spanduk i{font-style:normal;font-size:20px;line-height:1.2}.spanduk b{display:block;font-size:14px;margin-bottom:2px}
+.spanduk.gangguan{background:var(--amberT);border-color:#f0cf8e;color:#5f3300}
+.spanduk.info{background:var(--biruT);border-color:#c3d6f0;color:#163a63}
+
+/* Karcis tagihan */
+.karcis{position:relative;margin-top:14px;border-radius:24px;background:var(--putih);border:1px solid var(--garis);box-shadow:var(--bayang);overflow:hidden}
+.karcis::before{content:"";position:absolute;inset:0 0 auto 0;height:5px;background:var(--daun)}
+.karcis.utang::before{background:linear-gradient(90deg,#e08a00,#c2410c)}.karcis.cek::before{background:#8aa197}
+.kcAtas{padding:20px 18px 16px;position:relative}
+.kcLabel{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kcLabel small{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.tenggat{font-size:11px;font-weight:800;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.tenggat:empty{display:none}.tenggat.lewat{background:var(--merahT);color:var(--merah)}.tenggat.dekat{background:var(--amberT);color:var(--amber)}.tenggat.aman{background:var(--daunT);color:var(--daun)}
+.karcis strong{display:block;font-size:36px;font-weight:850;letter-spacing:-.04em;line-height:1.05;margin-top:8px;color:var(--ink)}
+.karcis.utang strong{color:#8a3a00}
+.karcis #cTagihSub{display:block;font-size:13px;color:var(--muted);margin-top:6px;line-height:1.45}
+.stempel{display:none;position:absolute;right:16px;top:30px;transform:rotate(-11deg);border:2.5px solid var(--daun);color:var(--daun);border-radius:10px;padding:4px 12px;font-size:15px;font-weight:900;letter-spacing:.18em;opacity:.85}
+.karcis.lunas .stempel{display:block}
+.sobek{position:relative;height:0;border-top:2px dashed var(--garis2);margin:0 18px}
+.sobek::before,.sobek::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--kertas);border:1px solid var(--garis)}
+.sobek::before{left:-30px}.sobek::after{right:-30px}
+.karcis.lunas .sobek,.karcis.lunas #bayar:empty{display:none}
+#bayar{padding:4px 18px 18px}#bayar:empty{padding:0 0 4px}
+#bayar>.btns:first-child{margin-top:14px}
+#bayar>.btns:first-child .btn.go{flex:1;padding:15px;font-size:15px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:8px}
+
+/* Tombol, form, chip */
+.btn{border:1px solid var(--garis2);background:var(--putih);color:var(--ink);font-size:13px;font-weight:800;padding:9px 14px;border-radius:12px;position:relative}
+.btn:disabled{opacity:.4}.btn:active{transform:scale(.97)}
+.btn.go{background:var(--hutan);border-color:var(--hutan);color:#fff}
+.btns{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.form label{display:block;font-size:12px;font-weight:800;color:#45524c;margin:14px 0 6px}
+.form input,.form textarea,.form select{width:100%;border:1px solid var(--garis2);border-radius:14px;padding:12px 13px;font-size:16px;outline:none;background:#fcfbf8}
+.form input:focus,.form textarea:focus,.form select:focus{border-color:var(--daun);box-shadow:0 0 0 3px rgba(29,122,79,.15);background:#fff}
+.form textarea{min-height:84px;resize:vertical}
+.note{font-size:12px;color:var(--muted);line-height:1.55;margin-top:12px}
+.msg{font-size:13px;font-weight:700;margin:8px 0 0}.msg:empty{margin:0}
+.muted{color:var(--muted);font-size:13px;padding:6px 0}
+.sub{font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;line-height:1.45}
+.name{font-weight:800;font-size:14px}
+.chip{font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.chip.ok{background:var(--daunT);color:var(--daun)}.chip.warn{background:var(--amberT);color:var(--amber)}.chip.bad{background:var(--merahT);color:var(--merah)}.chip.off{background:#eeece5;color:#5f6b65}
+.ok{color:var(--daun)}.bad{color:var(--merah)}
+.awas{background:var(--amberT);border:1px solid #f0cf8e;border-radius:14px;padding:11px 12px;font-size:13px;line-height:1.5;margin:14px 0 8px;color:#5f3300}
+.qrBox{text-align:center;margin:12px 0;padding:16px;border-radius:18px;background:#f7f6f1;border:1px solid var(--garis)}
+.qrBox svg{width:220px;height:220px;max-width:100%;background:#fff;border-radius:14px;padding:8px;box-shadow:var(--bayang)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.nav b{font-size:17px}
+
+#bayar input[type=file]{width:100%!important;font-size:13px!important;padding:10px;border:1.5px dashed var(--garis2);border-radius:14px;background:#fcfbf8;color:var(--muted)}
+#bayar input[type=file]::file-selector-button{border:0;background:var(--daunT);color:var(--daun);border-radius:10px;padding:9px 12px;font-weight:800;margin-right:10px;cursor:pointer}
+/* Riwayat bayar 12 bulan */
+.jejak{display:flex;gap:14px;align-items:center;padding:14px;border-radius:16px;background:#f7f6f1;border:1px solid var(--garis);margin-bottom:6px}
+.cincin{position:relative;width:64px;height:64px;flex:none}
+.cincin svg{width:64px;height:64px;transform:rotate(-90deg)}
+.cincin b{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;font-weight:850;letter-spacing:-.02em}
+.jejak .kanan{flex:1;min-width:0}
+.jejak .kanan>b{display:block;font-size:13px}.jejak .kanan>small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.kotak12{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin-top:9px}
+.kotak12 span{height:26px;border-radius:7px;background:#e6e3da;display:grid;place-items:end center;padding-bottom:3px;font-size:9px;font-weight:800;color:rgba(21,33,28,.45)}
+.kotak12 span.jalan{background:#fbe2a6;color:#7a4b00}.kotak12 span.tepat{background:var(--daun);color:rgba(255,255,255,.85)}
+.kotak12 span.telat{background:#e9a23b;color:rgba(255,255,255,.9)}.kotak12 span.belum{background:var(--merah);color:#fff}.kotak12 span.cek{background:#8aa197;color:#fff}
+.lgd{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:11px;color:var(--muted)}
+.lgd i{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:4px;vertical-align:0}
+
+/* Daftar tagihan */
+.tgRow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--garis)}
+.tgRow:last-child{border-bottom:0}
+.tgBln{width:44px;height:48px;flex:none;border-radius:13px;background:#f3f1ea;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.tgBln b{font-size:13px;font-weight:850}.tgBln small{font-size:10px;color:var(--muted);font-weight:700}
+.tgRow.s-ok .tgBln{background:var(--daunT);color:var(--daun)}.tgRow.s-bad .tgBln{background:var(--merahT);color:var(--merah)}.tgRow.s-warn .tgBln{background:var(--amberT);color:var(--amber)}
+.tgIsi{flex:1;min-width:0}.tgIsi .jml{font-weight:850;font-size:14px}
+.tgRow .right{flex:none;align-self:flex-start;padding-top:2px}
+.lagi{display:flex;justify-content:center;margin-top:6px}.lagi .btn{border-radius:999px}
+.caraLain{margin-top:12px;padding:11px 12px;border-radius:14px;background:#f7f6f1;font-size:12px;color:#45524c;line-height:1.5}
+.caraLain:empty{display:none}
+
+/* WiFi */
+.wf{position:relative;overflow:hidden;border-radius:18px;padding:14px;margin-top:10px;color:#fff;background:repeating-radial-gradient(circle at 100% 0,rgba(255,255,255,.06) 0 1px,transparent 1.5px 22px),linear-gradient(140deg,#0f4636,#1b6a4e)}
+.wf+.wf{background:repeating-radial-gradient(circle at 100% 0,rgba(255,255,255,.06) 0 1px,transparent 1.5px 22px),linear-gradient(140deg,#17324a,#2b5a72)}
+.wf .atas{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.wf .kiri{display:flex;gap:11px;align-items:center;min-width:0}
+.wf .ik{width:40px;height:40px;border-radius:13px;background:rgba(255,255,255,.12);display:grid;place-items:center;flex:none}.wf .ik svg{width:20px;height:20px}
+.wf .name{font-size:15px;overflow-wrap:anywhere}.wf .sub{color:rgba(255,255,255,.72)}
+.wf .btn{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.2);color:#fff}
+.wf .btn.go{background:var(--lime);border-color:var(--lime);color:var(--hutan)}
+.wf.form label{color:rgba(255,255,255,.8)}.wf .note{color:rgba(255,255,255,.75)}
+.wf input{background:rgba(255,255,255,.95)!important;color:var(--ink)}
+.band{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;padding:2px 7px;border-radius:6px;background:rgba(200,241,105,.2);color:var(--lime);margin-right:6px;vertical-align:1px}
+.bar{margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--merahT);color:var(--merah);font-size:12px;font-weight:700}
+
+/* Bantuan */
+.waBtn{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:16px;background:#e9f7ee;border:1px solid #c6e7d2;color:#0b5a32;text-decoration:none;font-weight:800;font-size:14px;margin-bottom:6px}
+.waBtn .wIk{width:36px;height:36px;border-radius:12px;background:#25d366;color:#fff;display:grid;place-items:center;flex:none}.waBtn .wIk svg{width:20px;height:20px}
+.waBtn small{display:block;font-weight:600;font-size:12px;color:#3f6b52;margin-top:1px}.waBtn .pnh{margin-left:auto;font-size:18px;opacity:.6}
+.tiketRow{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--garis)}
+#tiket:not(:empty){margin-top:6px;margin-bottom:4px}
+.kat{display:flex;flex-wrap:wrap;gap:8px}
+.kat button{border:1px solid var(--garis2);background:#fcfbf8;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:700;position:relative}
+.kat button.on{background:var(--hutan);border-color:var(--hutan);color:#fff}
+.sr,.form .sr{position:absolute!important;left:0;top:0;width:1px!important;height:1px!important;padding:0!important;border:0!important;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.form{position:relative}
+
+/* Masuk / daftar / ganti password */
+.auth{max-width:440px;margin:16px auto 0}
+.tabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:#f0eee6;margin-bottom:4px}
+.tabs button{flex:1;border:0;background:transparent;font-weight:800;font-size:13px;padding:10px;border-radius:11px;color:var(--muted)}
+.tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.auth .btn.go.lebar{width:100%;padding:14px;font-size:15px;border-radius:14px}
+
+/* Navigasi bawah */
+.bawah{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;display:none;gap:2px;padding:6px;border-radius:24px;width:min(calc(100% - 24px),440px);
+ background:rgba(12,59,46,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 12px 30px -10px rgba(12,59,46,.55),0 2px 6px rgba(0,0,0,.12)}
+.bawah button{flex:1;border:0;background:transparent;color:#a9cbbb;border-radius:18px;padding:8px 2px 7px;font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.bawah button svg{width:21px;height:21px}
+.bawah button.on{background:rgba(200,241,105,.14);color:var(--lime)}
+.bawah .tanda{position:absolute;top:6px;left:calc(50% + 7px);width:8px;height:8px;border-radius:50%;background:#ff8a65;box-shadow:0 0 0 2px #0c3b2e;display:none}
+.bawah .tanda.ada{display:block}
+
+.kaki{text-align:center;font-size:12px;color:#7d8882;margin:26px 16px 8px;line-height:1.8}.kaki a{color:inherit;font-weight:500}
+
+/* Gerak */
 .rpl-w{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:0}
 .rpl{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:scale(0);animation:rpl .55s var(--md-ease) forwards;pointer-events:none}
 @keyframes rpl{to{transform:scale(1);opacity:0}}
-@keyframes m3Fade{from{opacity:0}to{opacity:1}}
-@keyframes m3Dialog{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
-@keyframes m3DialogKeluar{to{opacity:0;transform:translateY(8px) scale(.97)}}
 @keyframes m3Masuk{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.overlay.show{animation:m3Fade .2s var(--md-ease)}
-.overlay.show .modal{animation:m3Dialog .32s var(--md-ease-in)}
-.overlay.tutup{animation:m3Fade .16s var(--md-ease-out) reverse forwards}
-.overlay.tutup .modal{animation:m3DialogKeluar .16s var(--md-ease-out) forwards}
 .m3-masuk{animation:m3Masuk .28s var(--md-ease-in) both}
+@keyframes naik{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+#vUtama.siap>*{animation:naik .45s var(--md-ease-in) both}
+#vUtama.siap>*:nth-child(2){animation-delay:.04s}#vUtama.siap>*:nth-child(3){animation-delay:.08s}#vUtama.siap>*:nth-child(4){animation-delay:.12s}#vUtama.siap>*:nth-child(5){animation-delay:.16s}#vUtama.siap>*:nth-child(6){animation-delay:.2s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rpl-w{display:none}}
-.spanduk{display:flex;gap:10px;align-items:flex-start;border-radius:16px;padding:12px 14px;margin-top:14px;font-size:var(--fs-sm);line-height:1.45}
-.spanduk i{font-style:normal;font-size:20px;line-height:1.2}.spanduk b{display:block;font-size:var(--fs-md);margin-bottom:2px}
-.spanduk.gangguan{background:#fff4e5;border:1px solid #f3c27a;color:#6b3d00}.spanduk.info{background:#eaf4ff;border:1px solid #b9d6f5;color:#123a63}
-.waBtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:2px 0 12px;padding:11px 12px;border-radius:12px;background:#e7f8ee;border:1px solid #bfe6cd;color:#0b6b35;font-weight:800;font-size:var(--fs-sm);text-decoration:none}
-</style><script src="/static/qrcode.js"></script></head><body>
-<div class="top"><div class="topIn">
- <div class="topRow"><div class="mark">ID</div><div class="judul"><b id="usaha">Internet Desa</b><small><span class="peran">Pelanggan</span><span id="akun">Masuk untuk melihat tagihan &amp; WiFi</span></small></div>
-  <span id="tombolAkun" style="display:none;gap:8px"><button class="ib" onclick="tampil('pw')" aria-label="Ganti password" title="Ganti password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg></button>
+@media(min-width:700px){.kop{padding-bottom:30px}.nm{font-size:34px}}
+</style><script src="/static/qrcode.js"></script></head><body class="tanpaNav">
+<header class="kop"><div class="kopIn">
+ <div class="baris1"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 10.5a11 11 0 0 1 15 0M7.8 13.8a6.4 6.4 0 0 1 8.4 0"/><circle cx="12" cy="17.6" r="1.6" fill="currentColor" stroke="none"/></svg></div>
+  <div class="judul"><b id="usaha">Internet Desa</b><small id="akun">Masuk untuk melihat tagihan &amp; WiFi</small></div>
+  <span id="tombolAkun"><button class="ib" onclick="tampil('pw')" aria-label="Ganti password" title="Ganti password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg></button>
   <button class="ib" onclick="keluar()" aria-label="Keluar" title="Keluar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></span></div>
- <div class="kepalaUtama" id="kepalaUtama" style="display:none"><small id="hSapa">Selamat datang,</small><span class="nm" id="hNama">—</span><span class="idp" id="hId"></span>
-  <div class="statNet"><span class="dot" id="hDot"></span><div><b id="cNet">—</b><small id="cPaket"></small></div></div></div>
+ <div class="kepalaUtama" id="kepalaUtama" style="display:none"><div class="sapa" id="hSapa">Selamat datang,</div><span class="nm" id="hNama">—</span>
+  <span class="idp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M7 11h2"/></svg><span id="hId"></span></span>
+  <div class="koneksi"><span class="dot" id="hDot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path class="a3" d="M2.5 9a14 14 0 0 1 19 0"/><path class="a2" d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path class="a1" d="M8.7 15.8a4.8 4.8 0 0 1 6.6 0"/><circle cx="12" cy="19.4" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+   <div class="teks"><b id="cNet">—</b><small id="cPaket"></small></div><div class="laju" id="laju" style="display:none"><b id="hLaju"></b><small id="hPaket"></small></div></div></div>
  <div class="kepalaMasuk" id="kepalaMasuk" style="display:none"><h2>Portal Pelanggan</h2><p>Cek tagihan, bayar, dan atur WiFi rumah langsung dari HP.</p>
   <div class="fitur"><div><i>💳</i>Bayar QRIS</div><div><i>🧾</i>Kwitansi</div><div><i>📶</i>Atur WiFi</div><div><i>🛠️</i>Lapor</div></div></div>
-</div></div>
-<div class="wrap">
+</div></header>
+<main class="wrap">
  <div id="vAuth" class="auth" style="display:none"><div class="panel form">
   <div class="tabs"><button id="tMasuk" onclick="location.href='/login'">Masuk</button><button id="tDaftar" onclick="modeAuth('daftar')">Daftar</button></div>
   <div id="fMasuk">
@@ -201,46 +226,51 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
    <div class="note" id="lupaPw">Lupa password? Hubungi admin untuk mengatur ulang.</div>
   </div>
   <div id="fDaftar" style="display:none">
-   <div class="note" style="margin-top:4px">Isi nomor HP yang Anda berikan saat pemasangan internet. Akun bisa dipakai setelah disetujui admin.</div>
+   <div class="note" style="margin-top:8px">Isi nomor HP yang Anda berikan saat pemasangan internet. Akun bisa dipakai setelah disetujui admin.</div>
    <label>Nomor HP terdaftar</label><input id="dHp" type="tel" inputmode="tel" placeholder="08…">
-   <label>ID pelanggan <span style="font-weight:400">(opsional; isi bila satu nomor HP dipakai untuk lebih dari satu sambungan)</span></label><input id="dId" inputmode="numeric" placeholder="463376-…">
+   <label>ID pelanggan <span style="font-weight:500;color:var(--muted)">(opsional; isi bila satu nomor HP dipakai untuk lebih dari satu sambungan)</span></label><input id="dId" inputmode="numeric" placeholder="463376-…">
    <label>Buat nama login</label><input id="dLogin" autocapitalize="off" autocomplete="username" placeholder="3–32 huruf/angka">
    <label>Buat password</label><input id="dPw" type="password" autocomplete="new-password" placeholder="minimal 8 karakter">
    <label>Ulangi password</label><input id="dPw2" type="password" autocomplete="new-password">
    <div class="btns"><button class="btn go lebar" onclick="daftar()">Daftar</button></div>
   </div>
   <div class="msg" id="aMsg"></div>
-  <div class="note" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">Sudah punya akun? <a href="/login" style="font-weight:800">Masuk di sini</a> (satu pintu untuk pelanggan &amp; petugas).</div>
+  <div class="note" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--garis)">Sudah punya akun? <a href="/login">Masuk di sini</a> (satu pintu untuk pelanggan &amp; petugas).</div>
  </div></div>
 
  <div id="vUtama" style="display:none">
   <div id="spanduk"></div>
-  <div class="tagHero" id="tagHero" style="margin-top:14px"><small id="tagJudul">Tagihan belum dibayar</small><strong id="cTagih">—</strong><span id="cTagihSub"></span><div id="bayar"></div></div>
-  <div class="aksiGrid">
-   <div class="aksi" onclick="keBagian('tagHero');if(byr.belum&&!byr.buka)bukaBayar()"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg></i>Bayar</div>
-   <div class="aksi" onclick="keBagian('secRiwayat')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></i>Riwayat</div>
-   <div class="aksi" onclick="keBagian('secWifi')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></i>WiFi</div>
-   <div class="aksi" onclick="keBagian('secLapor')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></svg></i>Lapor</div>
-  </div>
+  <section class="karcis" id="tagHero"><div class="kcAtas"><div class="kcLabel"><small id="tagJudul">Tagihan belum dibayar</small><span class="tenggat" id="tenggat"></span></div>
+   <strong id="cTagih">—</strong><span id="cTagihSub"></span><div class="stempel" aria-hidden="true">LUNAS</div></div><div class="sobek"></div><div id="bayar"></div></section>
   <div class="msg" id="msg"></div>
-  <div class="panel sec" id="secRiwayat"><h3>Riwayat tagihan</h3><div id="jejak"></div><div id="tagihan"><div class="muted">Memuat…</div></div><div class="note" id="infoBayar"></div></div>
-  <div class="panel sec form" id="secWifi"><h3>WiFi <span class="n" id="cPerangkat">—</span><span class="sub" id="cPerangkatSub" style="margin:0;font-weight:500"></span></h3><div id="wifi"><div class="muted">Memuat…</div></div><div class="msg" id="wMsg"></div>
-   <div class="note">Sandi WiFi tidak bisa ditampilkan karena modem tidak mengirimkannya. Bila lupa, buat sandi baru di sini; semua HP perlu disambungkan ulang dengan sandi baru.</div></div>
-  <div class="panel sec form" id="secLapor"><h3>Lapor gangguan</h3><a class="waBtn" id="waAdmin" style="display:none" target="_blank" rel="noopener">💬 Chat admin di WhatsApp</a><div id="tiket"></div>
-   <label>Jenis masalah</label><select id="tKat"></select>
-   <label>Keterangan (opsional)</label><textarea id="tKet" maxlength="1000" placeholder="mis. sejak pagi lampu LOS merah"></textarea>
-   <div class="btns"><button class="btn go" onclick="lapor()">Kirim laporan</button></div><div class="msg" id="tMsg"></div></div>
+  <section class="panel sec" id="secRiwayat"><div class="secJudul"><span class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span><h3>Riwayat tagihan</h3></div>
+   <div id="jejak"></div><div id="tagihan"><div class="muted">Memuat…</div></div><div class="caraLain" id="infoBayar"></div></section>
+  <section class="panel sec form" id="secWifi"><div class="secJudul"><span class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></span><h3>WiFi rumah</h3><span class="n" id="cPerangkat">—</span></div>
+   <div class="sub" id="cPerangkatSub" style="margin:-6px 0 0 44px"></div><div id="wifi"><div class="muted">Memuat…</div></div><div class="msg" id="wMsg"></div>
+   <div class="note">Sandi WiFi tidak bisa ditampilkan karena modem tidak mengirimkannya. Bila lupa, buat sandi baru di sini; semua HP perlu disambungkan ulang dengan sandi baru.</div></section>
+  <section class="panel sec form" id="secLapor"><div class="secJudul"><span class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg></span><h3>Bantuan &amp; laporan</h3></div>
+   <a class="waBtn" id="waAdmin" style="display:none" target="_blank" rel="noopener"><span class="wIk"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-3.3-.8-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg></span><span>Chat admin di WhatsApp<small>Pertanyaan tagihan, pindah paket, dll.</small></span><span class="pnh">›</span></a>
+   <div id="tiket"></div>
+   <label id="tKatLbl">Jenis masalah</label><div class="kat" id="kat" role="radiogroup" aria-labelledby="tKatLbl"></div><select id="tKat" class="sr" tabindex="-1" aria-hidden="true"></select>
+   <label for="tKet">Keterangan (opsional)</label><textarea id="tKet" maxlength="1000" placeholder="mis. sejak pagi lampu LOS merah"></textarea>
+   <div class="btns"><button class="btn go" style="flex:1;padding:13px;border-radius:14px" onclick="lapor()">Kirim laporan</button></div><div class="msg" id="tMsg"></div></section>
  </div>
 
  <div id="vPw" class="auth" style="display:none"><div class="panel form">
   <div class="nav"><b>Ganti password</b><button class="btn" id="pKembali" onclick="tampil('utama')">‹ Kembali</button></div>
-  <div class="note" id="pWajib" style="display:none;margin-bottom:6px">Selamat datang! Demi keamanan, ganti dulu <b>sandi awal 6 angka</b> yang Anda terima dengan password Anda sendiri (minimal 8 karakter). Setelah itu tagihan, pembayaran, dan WiFi bisa dibuka.</div>
+  <div class="note" id="pWajib" style="display:none;margin-bottom:6px">Selamat datang! Demi keamanan, ganti dulu <b>sandi awal 6 angka</b> yang Anda terima dengan password Anda sendiri (minimal 8 karakter).</div>
   <label id="pLamaLbl">Password lama</label><input id="pLama" type="password" autocomplete="current-password">
   <label>Password baru</label><input id="pBaru" type="password" autocomplete="new-password">
   <label>Ulangi password baru</label><input id="pBaru2" type="password" autocomplete="new-password">
   <div class="btns"><button class="btn go" onclick="gantiPw()">Simpan</button></div><div class="msg" id="pMsg"></div>
  </div></div>
-</div>
+</main>
+<nav class="bawah" id="navBawah" aria-label="Navigasi portal">
+ <button data-ke="atas" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</button>
+ <button data-ke="secRiwayat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Tagihan<span class="tanda" id="tandaTagih"></span></button>
+ <button data-ke="secWifi" data-tutup><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg>WiFi</button>
+ <button data-ke="secLapor" data-tutup><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>Bantuan</button>
+</nav>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -264,6 +294,7 @@ function keMasuk(){ if(location.hash==='#daftar'){ tampil('auth'); modeAuth('daf
 function tampil(v){ $('vAuth').style.display=v==='auth'?'block':'none'; $('vUtama').style.display=v==='utama'?'block':'none';
  $('vPw').style.display=v==='pw'?'block':'none'; $('tombolAkun').style.display=v==='auth'?'none':'flex';
  $('kepalaUtama').style.display=v==='utama'?'block':'none'; $('kepalaMasuk').style.display=v==='auth'?'block':'none';
+ $('navBawah').style.display=v==='utama'?'flex':'none'; document.body.classList.toggle('tanpaNav',v!=='utama');
  if(v==='auth') $('akun').textContent='Masuk untuk melihat tagihan & WiFi'; }
 function modeAuth(m){ $('fMasuk').style.display=m==='masuk'?'block':'none'; $('fDaftar').style.display=m==='daftar'?'block':'none';
  $('tMasuk').classList.toggle('on',m==='masuk'); $('tDaftar').classList.toggle('on',m==='daftar'); pesan('aMsg',''); }
@@ -291,7 +322,7 @@ async function bukaBayar(){ byr.buka=true; byr.data=null; renderBayar();
  try{ byr.data=await api('/api/portal/bayar'); }catch(e){ byr.data={tersedia:false,pesan:e.message}; } renderBayar(); }
 function renderBayar(){
  const r=byr.riwayat.slice(0,3).map(k=>`<div class="sub" style="margin-top:4px">Bukti ${esc(tgl(k.dibuat_pada))} · ${rp(k.jumlah)} · ${k.status==='menunggu'?'<b>sedang dicek admin</b>':k.status==='diterima'?'<b class="ok">diterima, tagihan lunas</b>':'<b class="bad">ditolak</b>: '+esc(k.alasan||'')}</div>`).join('');
- if(!byr.buka){ $('bayar').innerHTML=(byr.belum?'<div class="btns"><button class="btn go" onclick="bukaBayar()">Bayar sekarang</button></div>':'')+r; return; }
+ if(!byr.buka){ $('bayar').innerHTML=(byr.belum?'<div class="btns"><button class="btn go" onclick="bukaBayar()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>Bayar sekarang</button></div>':'')+r; return; }
  const d=byr.data;
  if(!d){ $('bayar').innerHTML='<div class="muted">Menyiapkan pembayaran…</div>'; return; }
  if(!d.jumlah){ $('bayar').innerHTML='<div class="note">'+esc(d.pesan||'')+'</div>'+r; return; }
@@ -331,31 +362,42 @@ async function muat(){
  let d; try{ d=await api('/api/portal/saya'); }catch(e){ if(!wajibGanti) keMasuk(); return; }
  try{ byr.riwayat=(await api('/api/portal/konfirmasi')).konfirmasi||[]; }catch(e){ byr.riwayat=[]; }
  const dicek=new Set(byr.riwayat.filter(k=>k.status==='menunggu').flatMap(k=>k.periode.split(',')));
- tampil('utama'); $('akun').textContent=d.nama+' · ID '+(d.id_pelanggan||d.username); if(d.usaha) $('usaha').textContent=d.usaha;
+ const pertama=$('vUtama').style.display==='none';
+ tampil('utama'); $('akun').textContent='Portal pelanggan'; if(d.usaha) $('usaha').textContent=d.usaha;
+ if(pertama){ $('vUtama').classList.add('siap'); setTimeout(()=>$('vUtama').classList.remove('siap'),900); }
+ dimuat=Date.now();
  const n=d.internet;
  const jam=new Date().getHours(); $('hSapa').textContent=(jam<11?'Selamat pagi,':jam<15?'Selamat siang,':jam<18?'Selamat sore,':'Selamat malam,');
- $('hNama').textContent=d.nama||d.username; $('hId').textContent='ID '+(d.id_pelanggan||d.username)+(d.paket?' · '+d.paket+(d.kecepatan_mbps?' '+d.kecepatan_mbps+' Mbps':''):'');
+ $('hNama').textContent=d.nama||d.username; $('hId').textContent='ID '+(d.id_pelanggan||d.username);
+ // "Paket 20" + 20 Mbps dulu tampil "Paket 20 20 Mbps": kecepatan ditampilkan terpisah sebagai angka besar.
+ $('laju').style.display=d.kecepatan_mbps||d.paket?'':'none';
+ $('hLaju').textContent=d.kecepatan_mbps?d.kecepatan_mbps+' Mbps':''; $('hPaket').textContent=d.paket||'';
+ if(!d.kecepatan_mbps&&d.paket){ $('hLaju').textContent=d.paket; $('hPaket').textContent='Paket'; }
  $('cNet').textContent=d.berhenti?'Langganan berhenti':n.isolir?'Diisolir':n.dipantau===false?'Status tidak dipantau otomatis':!n.diketahui?'Status sedang dibaca':n.online?'Internet online':'Internet offline';
  $('hDot').className='dot '+(d.berhenti?'':n.isolir?'iso':!n.diketahui?'':n.online?'on':'off');
  $('cPaket').textContent=d.berhenti?'Tagihan & kwitansi tetap bisa dilihat di sini':n.isolir?'Lunasi tagihan untuk membuka kembali':n.dipantau===false?'Bila internet bermasalah, kirim laporan di bawah':(n.online&&n.uptime?'Tersambung '+n.uptime:(n.diketahui&&!n.online?'Cek listrik modem & kabel':!n.diketahui?'Coba muat ulang beberapa menit lagi':''));
  // Langganan berhenti: tagihan, bayar & kwitansi tetap; WiFi & lapor gangguan ditutup (server juga menolak).
- ['secLapor','secWifi'].forEach(i=>$(i).style.display=d.berhenti?'none':''); document.querySelectorAll('.aksi').forEach((a,i)=>{ if(i>=2) a.style.display=d.berhenti?'none':''; });
+ ['secLapor','secWifi'].forEach(i=>$(i).style.display=d.berhenti?'none':''); document.querySelectorAll('#navBawah [data-tutup]').forEach(a=>a.style.display=d.berhenti?'none':'');
  const belum=d.tagihan.filter(t=>!t.lunas), tunggu=belum.filter(t=>!dicek.has(t.periode));
- $('tagHero').classList.toggle('utang',!!tunggu.length);
+ $('tagHero').classList.toggle('utang',!!tunggu.length); $('tagHero').classList.toggle('cek',!tunggu.length&&!!belum.length);
+ $('tagHero').classList.toggle('lunas',!belum.length); $('tandaTagih').classList.toggle('ada',!!tunggu.length);
  $('tagJudul').textContent=tunggu.length?'Tagihan belum dibayar':belum.length?'Pembayaran sedang dicek':'Status tagihan';
- $('cTagih').textContent=tunggu.length?rp(tunggu.reduce((a,t)=>a+t.jumlah,0)):belum.length?rp(d.belum_bayar):'Lunas ✓';
+ $('cTagih').textContent=tunggu.length?rp(tunggu.reduce((a,t)=>a+t.jumlah,0)):belum.length?rp(d.belum_bayar):'Rp 0';
  const tertua=tunggu.slice().sort((a,b)=>a.periode<b.periode?-1:1)[0];
+ tenggat(tertua);
  $('cTagihSub').textContent=tunggu.length?(tunggu.slice().sort((a,b)=>a.periode<b.periode?-1:1).map(t=>namaP(t.periode)).join(', ')+(tertua?' · jatuh tempo '+tgl(tertua.jatuh_tempo):'')):belum.length?'Bukti bayar Anda sedang dicek admin.':'Terima kasih, semua tagihan sudah dibayar.';
- const baris=d.tagihan.map(t=>`<div class="row"><div class="info bln" style="cursor:default"><div class="tg">${esc(BLN[+t.periode.slice(5)-1].slice(0,3))}<br>${esc(t.periode.slice(2,4))}</div><div style="min-width:0"><div class="name">${esc(namaP(t.periode))}</div><div class="sub">${rp(t.jumlah)} · ${t.lunas?'dibayar '+esc(tgl(t.tgl_bayar))+(t.metode?' ('+esc(t.metode)+')':'')+` · <a href="/api/portal/kwitansi/${esc(t.periode)}" target="_blank" rel="noopener">Kwitansi</a>`:'jatuh tempo '+esc(tgl(t.jatuh_tempo))}</div></div></div>
-  <div class="right">${t.lunas?'<span class="chip ok">Lunas</span>':dicek.has(t.periode)?'<span class="chip off">Bukti sedang dicek</span>':t.terlambat?'<span class="chip bad">Terlambat</span>':'<span class="chip warn">Belum bayar</span>'}</div></div>`);
+ const baris=d.tagihan.map(t=>{ const st=t.lunas?'ok':dicek.has(t.periode)?'off':t.terlambat?'bad':'warn';
+  return `<div class="tgRow s-${st}"><div class="tgBln"><b>${esc(BLN[+t.periode.slice(5)-1].slice(0,3))}</b><small>${esc(t.periode.slice(0,4))}</small></div>
+  <div class="tgIsi"><div class="jml">${rp(t.jumlah)}</div><div class="sub">${t.lunas?'Dibayar '+esc(tgl(t.tgl_bayar))+(t.metode?' · '+esc(t.metode):'')+` · <a href="/api/portal/kwitansi/${esc(t.periode)}" target="_blank" rel="noopener">Kwitansi</a>`:'Jatuh tempo '+esc(tgl(t.jatuh_tempo))}</div></div>
+  <div class="right">${t.lunas?'<span class="chip ok">Lunas</span>':dicek.has(t.periode)?'<span class="chip off">Sedang dicek</span>':t.terlambat?'<span class="chip bad">Terlambat</span>':'<span class="chip warn">Belum bayar</span>'}</div></div>`; });
  tagihanBaris=baris; tampilTagihan();
  jejakBayar(d.tagihan,dicek);
- $('infoBayar').textContent=d.info_bayar?'Cara bayar lain: '+d.info_bayar:'';
+ $('infoBayar').innerHTML=d.info_bayar?'<b>Cara bayar lain</b><br>'+esc(d.info_bayar):'';
  byr.belum=belum.filter(t=>!dicek.has(t.periode)).length; renderBayar();
  // Gangguan massal (otomatis) & pengumuman admin: supaya pelanggan tidak perlu melapor/chat satu per satu.
  gangguan=d.gangguan;
  if(d.gangguan&&!n.online&&!n.isolir) $('cPaket').textContent='Karena gangguan jaringan · sedang ditangani teknisi';
- $('spanduk').innerHTML=(d.gangguan?`<div class="spanduk gangguan"><i>⚠️</i><div><b>Sedang ada gangguan jaringan${d.gangguan.jenis==='jalur'?' di jalur kabel wilayah Anda':''}</b>Terdeteksi sejak pukul ${esc(d.gangguan.sejak)} dan sedang ditangani teknisi kami. Anda tidak perlu melapor; internet akan tersambung sendiri setelah perbaikan selesai. Mohon maaf atas ketidaknyamanannya.</div></div>`:'')
+ $('spanduk').innerHTML=(d.gangguan?`<div class="spanduk gangguan"><i>⚠️</i><div><b>Sedang ada gangguan jaringan${d.gangguan.jenis==='jalur'?' di jalur kabel wilayah Anda':''}</b>Terdeteksi sejak pukul ${esc(d.gangguan.sejak)} dan sedang ditangani teknisi kami. ${n.online?'Internet Anda saat ini masih tersambung. Bila nanti terputus, Anda tidak perlu melapor.':'Anda tidak perlu melapor; internet akan tersambung sendiri setelah perbaikan selesai. Mohon maaf atas ketidaknyamanannya.'}</div></div>`:'')
   +(d.pengumuman?`<div class="spanduk info"><i>📢</i><div><b>Pengumuman</b>${esc(d.pengumuman).replace(/\n/g,'<br>')}</div></div>`:'');
  if(d.wa){ const w=$('waAdmin'); w.href=d.wa+'?text='+encodeURIComponent('Halo admin '+(d.usaha||'')+', saya '+(d.nama||'')+' (ID '+(d.id_pelanggan||d.username)+'). '); w.style.display=''; }
  muatWifi(); muatTiket();
@@ -380,10 +422,22 @@ function jejakBayar(tag,dicek){
   return ['belum','belum dibayar, lewat jatuh tempo']; });
  const dinilai=bln.some(p=>per[p]);
  if(!dinilai){ $('jejak').innerHTML=''; return; }
- $('jejak').innerHTML=`<div class="jejak"><div class="ats"><span>Riwayat bayar 12 bulan</span><b>${ada?tepat+' dari '+ada+' bulan tepat waktu':'Mulai dinilai setelah tagihan dibayar'}</b></div>
-  <div class="kotak12">${bln.map((p,i)=>`<span class="${kelas[i][0]}" title="${esc(namaP(p))}: ${esc(kelas[i][1])}" aria-label="${esc(namaP(p))}: ${esc(kelas[i][1])}"></span>`).join('')}</div>
-  <div class="kotak12x">${bln.map(p=>`<span>${esc(BLN[+p.slice(5)-1].slice(0,1))}</span>`).join('')}</div>
-  <div class="lgd"><span><i style="background:#16a34a"></i>Tepat waktu</span><span><i style="background:#f2a80f"></i>Terlambat</span><span><i style="background:#d92d20"></i>Belum bayar</span><span><i style="background:#9fb3a7"></i>Sedang dicek</span><span><i style="background:#fde7b0"></i>Belum jatuh tempo</span><span><i style="background:#e3ebe5"></i>Tidak ada tagihan</span></div></div>`;
+ const LG={tepat:['var(--daun)','Tepat waktu'],telat:['#e9a23b','Terlambat'],belum:['var(--merah)','Belum bayar'],cek:['#8aa197','Sedang dicek'],jalan:['#fbe2a6','Belum jatuh tempo']};
+ const ada2=[...new Set(kelas.map(k=>k[0]).filter(k=>LG[k]))];
+ const rasio=ada?tepat/ada:0, K=2*Math.PI*27, warna=rasio>=.9?'var(--daun)':rasio>=.6?'#e9a23b':'var(--merah)';
+ $('jejak').innerHTML=`<div class="jejak"><div class="cincin" role="img" aria-label="${ada?tepat+' dari '+ada+' bulan dibayar tepat waktu':'belum dinilai'}"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="#e6e3da" stroke-width="7"/>${ada?`<circle cx="32" cy="32" r="27" fill="none" stroke="${warna}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(K*rasio).toFixed(1)} ${K.toFixed(1)}"/>`:''}</svg><b>${ada?tepat+'/'+ada:'–'}</b></div>
+  <div class="kanan"><b>${ada?(tepat===ada?'Selalu tepat waktu 👏':tepat+' dari '+ada+' bulan tepat waktu'):'Mulai dinilai setelah tagihan dibayar'}</b><small>Riwayat bayar 12 bulan terakhir</small>
+  <div class="kotak12">${bln.map((p,i)=>`<span class="${kelas[i][0]}" title="${esc(namaP(p))}: ${esc(kelas[i][1])}" aria-label="${esc(namaP(p))}: ${esc(kelas[i][1])}">${esc(BLN[+p.slice(5)-1].slice(0,1))}</span>`).join('')}</div>
+  <div class="lgd">${ada2.map(k=>`<span><i style="background:${LG[k][0]}"></i>${LG[k][1]}</span>`).join('')}</div></div></div>`;
+}
+// Hitung mundur jatuh tempo tagihan tertua yang belum dibayar.
+function tenggat(t){
+ const el=$('tenggat'); el.className='tenggat'; el.textContent='';
+ if(!t||!t.jatuh_tempo) return;
+ const [y,m,d]=t.jatuh_tempo.split('-').map(Number), kini=new Date(), hari=Math.round((new Date(y,m-1,d)-new Date(kini.getFullYear(),kini.getMonth(),kini.getDate()))/864e5);
+ if(hari<0){ el.textContent='Lewat '+(-hari)+' hari'; el.classList.add('lewat'); }
+ else if(hari===0){ el.textContent='Jatuh tempo hari ini'; el.classList.add('dekat'); }
+ else { el.textContent=hari+' hari lagi'; el.classList.add(hari<=3?'dekat':'aman'); }
 }
 async function muatWifi(){
  const el=$('wifi');
@@ -393,9 +447,9 @@ async function muatWifi(){
   $('cPerangkat').textContent=w.perangkat+' perangkat'; $('cPerangkatSub').textContent=w.menit_lalu!=null?'data '+w.menit_lalu+' menit lalu':'';
   const aktif=w.wifi.filter(x=>x.aktif);   // SSID yang dimatikan tidak ditampilkan
   if(!aktif.length){ el.innerHTML='<div class="muted">Tidak ada WiFi yang menyala di modem Anda.</div>'; return; }
-  el.innerHTML=(w.diam?'<div class="msg bad">Modem sedang tidak terhubung ke sistem; data di bawah adalah data terakhir.</div>':'')+aktif.map(x=>`<div class="wf">
-   <div class="atas"><div class="kiri"><div class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></div><div style="min-width:0"><div class="name">${esc(x.nama)}</div><div class="sub">${esc(x.band||'')}${x.band?' · ':''}${x.perangkat} perangkat tersambung</div></div></div>
-   <button class="btn" onclick="formWifi(${x.index})">Ubah</button></div>
+  el.innerHTML=(w.diam?'<div class="bar">Modem sedang tidak terhubung ke sistem; data di bawah adalah data terakhir.</div>':'')+aktif.map(x=>`<div class="wf form">
+   <div class="atas"><div class="kiri"><div class="ik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></div><div style="min-width:0"><div class="name">${esc(x.nama)}</div><div class="sub">${x.band?`<span class="band">${esc(x.band)}</span>`:''}${x.perangkat} perangkat tersambung</div></div></div>
+   <button class="btn" onclick="formWifi(${x.index})" aria-controls="wf${x.index}">Ubah</button></div>
    <div id="wf${x.index}" style="display:none"><label>Nama WiFi baru</label><input id="wn${x.index}" maxlength="32" value="${esc(x.nama)}">
    ${x.bisa_ganti_sandi?`<label>Sandi baru (kosongkan bila tidak diganti)</label><input id="ws${x.index}" maxlength="63" autocomplete="new-password" placeholder="8–63 karakter">`:'<div class="note">Sandi WiFi ini tidak bisa diganti dari sini.</div>'}
    <div class="btns"><button class="btn go" onclick="simpanWifi(${x.index},this)">Simpan</button></div></div></div>`).join('');
@@ -415,8 +469,9 @@ async function simpanWifi(i,btn){
 }
 async function muatTiket(){
  try{ const d=await api('/api/portal/tiket');
-  $('tKat').innerHTML=d.kategori.map(k=>`<option>${esc(k)}</option>`).join('');
-  $('tiket').innerHTML=d.tiket.map(t=>`<div class="row"><div class="info" style="cursor:default"><div class="name">#T${t.id} ${esc(t.kategori)}</div><div class="sub">${esc(tgl(t.dibuat_pada))}${t.solusi?' · '+esc(t.solusi):''}</div></div>
+  const pilih=$('tKat').value; $('tKat').innerHTML=d.kategori.map(k=>`<option>${esc(k)}</option>`).join(''); if(d.kategori.includes(pilih)) $('tKat').value=pilih;
+  $('kat').innerHTML=d.kategori.map(k=>`<button type="button" role="radio" aria-checked="${k===$('tKat').value}" class="${k===$('tKat').value?'on':''}" data-k="${esc(k)}">${esc(k)}</button>`).join('');
+  $('tiket').innerHTML=d.tiket.map(t=>`<div class="tiketRow"><div style="min-width:0"><div class="name">#T${t.id} ${esc(t.kategori)}</div><div class="sub">${esc(tgl(t.dibuat_pada))}${t.solusi?' · '+esc(t.solusi):''}</div></div>
    <div class="right">${t.status==='selesai'?'<span class="chip ok">Selesai</span>':t.status==='batal'?'<span class="chip off">Dibatalkan</span>':t.status==='dikerjakan'?'<span class="chip warn">Dikerjakan</span>':'<span class="chip warn">Diterima</span>'}</div></div>`).join('');
  }catch(e){ $('tiket').innerHTML=`<div class="muted">${esc(e.message)}</div>`; }
 }
@@ -427,13 +482,31 @@ async function lapor(){
   pesan('tMsg','Laporan #T'+r.id+' terkirim. Teknisi kami akan segera menindaklanjuti.',true); muatTiket(); }
  catch(e){ pesan('tMsg',e.message); }
 }
+document.getElementById('kat').addEventListener('click',e=>{ const b=e.target.closest('button[data-k]'); if(!b) return;
+ $('tKat').value=b.dataset.k; $('kat').querySelectorAll('button').forEach(x=>{ const on=x===b; x.classList.toggle('on',on); x.setAttribute('aria-checked',on); }); });
+// Navigasi bawah: lompat ke bagian, dan menandai bagian yang sedang dilihat.
+let dimuat=0;
+const navB=[...document.querySelectorAll('#navBawah button')];
+function tandaiNav(ke){ navB.forEach(b=>b.classList.toggle('on',b.dataset.ke===ke)); }
+navB.forEach(b=>b.addEventListener('click',()=>{ const ke=b.dataset.ke; tandaiNav(ke);
+ if(ke==='atas') window.scrollTo({top:0,behavior:'smooth'}); else keBagian(ke); }));
+addEventListener('scroll',()=>{ if(scrollY<120){ tandaiNav('atas'); return; }
+ const tinggi=innerHeight*.45; let kini='atas';
+ for(const id of ['secRiwayat','secWifi','secLapor']){ const el=$(id); if(el.offsetParent&&el.getBoundingClientRect().top<tinggi) kini=id; }
+ if(innerHeight+scrollY>=document.documentElement.scrollHeight-4){ const akhir=navB.filter(b=>b.offsetParent).pop(); if(akhir) kini=akhir.dataset.ke; }
+ tandaiNav(kini); },{passive:true});
+// Kembali ke portal setelah membayar di aplikasi bank: status & tagihan diperbarui sendiri (tidak saat sedang mengisi form).
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'||$('vUtama').style.display==='none'||Date.now()-dimuat<60000) return;
+ const sibuk=byr.buka||[...document.querySelectorAll('[id^="wf"]')].some(f=>f.style.display==='block')||document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+ if(!sibuk) muat(); });
 muat();
-</script><div style="text-align:center;font-size:12px;color:#6e8177;margin:18px 12px 24px"><a href="/" style="color:inherit">Beranda</a> · <a href="/syarat-ketentuan" style="color:inherit">Syarat &amp; Ketentuan</a> · <a href="/kebijakan-privasi" style="color:inherit">Kebijakan Privasi</a> · <a href="/kebijakan-pengembalian-dana" style="color:inherit">Pengembalian Dana</a></div>
+</script><footer class="kaki"><a href="/">Beranda</a> · <a href="/syarat-ketentuan">Syarat &amp; Ketentuan</a> · <a href="/kebijakan-privasi">Kebijakan Privasi</a> · <a href="/kebijakan-pengembalian-dana">Pengembalian Dana</a></footer>
 <script>
 // ===== Gerak Material You: ripple di titik sentuh, konten yang muncul karena klik masuk dengan halus, dialog keluar =====
 (function(){
  const hemat=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const SASARAN='button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.plRow,.connection,.row .info,.blRow[onclick],.stat button,.ib,.nb,.lapor,.tombol,a.btnS';
+ const SASARAN='button,.btn,.btnS,.close,.plSave,.plCancel,.nav a,.botNav button,.bawah button,.kat button,.waBtn,.plRow,.connection,.row .info,.blRow[onclick],.stat button,.ib,.nb,.lapor,.tombol,a.btnS';
  let klikTerakhir=0;
  document.addEventListener('pointerdown',e=>{
   klikTerakhir=Date.now(); if(hemat) return;
