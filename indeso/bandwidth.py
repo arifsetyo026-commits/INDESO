@@ -34,6 +34,47 @@ _SIMPAN_HARI = 400
 _terakhir: dict = {}            # iface -> (monotonic, rx_byte, tx_byte)
 _deteksi: dict = {"iface": [], "pada": 0.0}     # hasil deteksi WAN otomatis, disimpan 1 jam (tabel route tidak dibaca tiap 5 menit)
 _status: dict = {"ok": None, "pesan": "Belum mengukur sejak INDESO menyala.", "pada": None}
+# Pengaman data tagihan: kejadian 10–12 Des, pengaturan menunjuk port WAN lama yang sudah mati -> 2 hari tercatat
+# 0 Mbps tanpa ada yang tahu. Kondisi yang membuat data tidak masuk akal dikabarkan ke Telegram, sekali per kejadian.
+_NOL_BERUNTUN = 6               # 30 menit berturut-turut unduh ~0
+_TERBALIK_BERUNTUN = 12         # 1 jam berturut-turut unggah > unduh (arah kemungkinan tertukar)
+_jaga: dict = {"nol": 0, "terbalik": 0, "kabar": set()}
+
+
+def _kabar_sekali(kunci: str, pesan: str) -> None:
+    if kunci not in _jaga["kabar"]:
+        _jaga["kabar"].add(kunci)
+        inti.send_telegram_message(pesan)
+        inti.logger.warning(pesan.replace("<b>", "").replace("</b>", "").split("\n")[0])
+
+
+def _pulih(kunci: str) -> None:
+    _jaga["kabar"].discard(kunci)
+
+
+def _periksa_wajar(baris: dict, mati: list) -> None:
+    """Data yang tidak masuk akal untuk tagihan: interface tidak running, unduh 0 terus, arah tertukar."""
+    if mati:
+        _kabar_sekali("mati", f"⚠️ <b>Pencatatan bandwidth: interface {inti._esc(', '.join(mati))} tidak hidup</b>\n"
+                              f"Data yang tercatat 0 Mbps. Bila memang bukan gangguan, periksa Pengaturan → Interface "
+                              f"pengukuran bandwidth.")
+    else:
+        _pulih("mati")
+    _jaga["nol"] = _jaga["nol"] + 1 if baris["unduh_mbps"] < 0.05 else 0
+    if _jaga["nol"] >= _NOL_BERUNTUN:
+        _kabar_sekali("nol", f"⚠️ <b>Pencatatan bandwidth: unduh 0 Mbps selama {_NOL_BERUNTUN * 5} menit</b>\n"
+                             f"Diukur di {inti._esc(baris['iface'])}. Bila pelanggan sedang online, interface yang "
+                             f"diukur salah: periksa Pengaturan → Interface pengukuran bandwidth.")
+    elif _jaga["nol"] == 0:
+        _pulih("nol")
+    terbalik = baris["unggah_mbps"] > baris["unduh_mbps"] and baris["unggah_mbps"] >= 1
+    _jaga["terbalik"] = _jaga["terbalik"] + 1 if terbalik else 0
+    if _jaga["terbalik"] >= _TERBALIK_BERUNTUN:
+        _kabar_sekali("terbalik", f"⚠️ <b>Pencatatan bandwidth: unggah lebih besar dari unduh selama 1 jam</b>\n"
+                                  f"Diukur di {inti._esc(baris['iface'])}. Arah unduh/unggah kemungkinan tertukar "
+                                  f"(interface WAN dikira jalur ke OLT atau sebaliknya).")
+    elif _jaga["terbalik"] == 0:
+        _pulih("terbalik")
 
 
 @inti._skema_sekali
@@ -95,12 +136,18 @@ def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -
             ifaces = _iface_ukur(api)
             wan = _wan(api) if ifaces else set()
             res = api.get_resource("/interface")
-            baca = {}
+            baca, mati, tanpa_counter = {}, [], []
             for nama in ifaces:
                 rows = res.get(name=nama)
-                if rows:
-                    rx, tx = int(rows[0].get("rx-byte") or 0), int(rows[0].get("tx-byte") or 0)
-                    baca[nama] = (rx, tx) if nama in wan else (tx, rx)       # (unduh, unggah) pelanggan
+                if not rows:
+                    continue
+                if rows[0].get("rx-byte") is None or rows[0].get("tx-byte") is None:
+                    tanpa_counter.append(nama)          # tanpa counter = jangan dianggap 0 (data palsu)
+                    continue
+                if str(rows[0].get("running", "true")).lower() not in ("true", "yes"):
+                    mati.append(nama)
+                rx, tx = int(rows[0]["rx-byte"]), int(rows[0]["tx-byte"])
+                baca[nama] = (rx, tx) if nama in wan else (tx, rx)           # (unduh, unggah) pelanggan
         finally:
             try:
                 pool.disconnect()
@@ -112,6 +159,10 @@ def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -
     if not ifaces:
         _catat_status(False, "Interface jalur ke OLT tidak terdeteksi (server PPPoE tidak terbaca). Isi Pengaturan → "
                              "Interface pengukuran bandwidth (mis. SFP OLT).")
+        return None
+    if tanpa_counter:
+        _catat_status(False, f"Interface {', '.join(tanpa_counter)} tidak memberi counter byte (rx-byte/tx-byte); "
+                             f"tidak dicatat.")
         return None
     hilang = [n for n in ifaces if n not in baca]
     if hilang:
@@ -152,7 +203,11 @@ def ukur_bw(sekarang: Optional[datetime] = None, mono: Optional[float] = None) -
         conn.execute("DELETE FROM bw_wan_iface WHERE ts < ?", (batas,))
         conn.commit()
     _catat_status(True, f"Terakhir tercatat: unduh {baris['unduh_mbps']} Mbps, unggah {baris['unggah_mbps']} Mbps "
-                        f"({baris['iface']}).")
+                        f"({baris['iface']})." + (f" Interface {', '.join(mati)} tidak hidup." if mati else ""))
+    try:
+        _periksa_wajar(baris, mati)
+    except Exception as e:
+        inti.logger.warning(f"Pemeriksaan kewajaran bandwidth gagal: {e}")
     return baris
 
 
@@ -281,7 +336,9 @@ def bw_laporan(request: Request, periode: Optional[str] = None):
     lap["per_wan"] = _per_wan(periode, _jam_padat())
     lap["sumber"] = _sumber(periode)
     lap["pantau"] = inti.CONFIG.get("BW_PANTAU", "ya") == "ya"
-    lap["wan"] = str(inti.CONFIG.get("BW_IF") or "").strip() or "otomatis: jalur ke OLT (interface server PPPoE)"
+    terakhir = lap["sumber"][-1]["iface"] if lap["sumber"] else None
+    lap["wan"] = (str(inti.CONFIG.get("BW_IF") or "").strip()
+                  or ("otomatis: jalur ke OLT" + (f" ({terakhir})" if terakhir else " (interface server PPPoE)")))
     lap["kapasitas_mbps"] = inti.CONFIG.get("UPSTREAM_KAPASITAS_MBPS") or None
     lap["status"] = dict(_status)
     return lap

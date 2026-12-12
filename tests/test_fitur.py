@@ -5138,6 +5138,52 @@ def test_bandwidth_dua_wan_dan_kuota_pelanggan(siap):
     assert (1, "ani") not in main._ctr_pppoe
 
 
+def test_bandwidth_pengaman_data_tagihan(siap):
+    """Data tagihan tidak boleh diam-diam salah: interface tidak hidup, unduh 0 terus 30 menit, dan unggah > unduh 1 jam
+    dikabarkan ke Telegram sekali per kejadian; interface tanpa counter byte tidak dicatat sebagai 0."""
+    main, o, k, m = siap
+    import indeso.bandwidth as bw
+    main.CONFIG.update(BW_IF="SFP OLT")
+    bw._deteksi.update(iface=[], pada=time.monotonic())
+    bw._jaga.update(nol=0, terbalik=0, kabar=set())
+    row = {"name": "SFP OLT", "rx-byte": "0", "tx-byte": "0", "running": "false"}
+
+    class Pool:
+        def get_api(self):
+            class Res:
+                def get(self, name=None, **kw):
+                    return [dict(row)] if name == "SFP OLT" else []
+
+            class Api:
+                def get_resource(self, path):
+                    return Res()
+            return Api()
+
+        def disconnect(self):
+            pass
+    main._mikrotik_pool = lambda lokasi=1: Pool()
+    bw._terakhir.clear()
+    kabar = []
+    main.send_telegram_message = lambda teks, senyap=False: kabar.append(teks)
+    t0, m0 = datetime(2027, 1, 5, 10, 0), 1000.0
+    ukur = lambda i: bw.ukur_bw(t0 + timedelta(minutes=5 * i), m0 + 300 * i)
+    assert ukur(0) is None
+    for i in range(1, 7):
+        assert ukur(i)["unduh_mbps"] == 0
+    assert len(kabar) == 2 and "tidak hidup" in kabar[0] and "0 Mbps selama 30 menit" in kabar[1]
+    assert ukur(7) and len(kabar) == 2                        # sekali per kejadian
+    # hidup lagi & ada trafik, tapi arah tertukar (unggah > unduh) selama 1 jam
+    row["running"] = "true"
+    for i in range(8, 21):
+        row["rx-byte"] = str(int(row["rx-byte"]) + 50 * 300 * 1_000_000 // 8)     # rx router = unggah pelanggan
+        row["tx-byte"] = str(int(row["tx-byte"]) + 5 * 300 * 1_000_000 // 8)
+        ukur(i)
+    assert len(kabar) == 3 and "tertukar" in kabar[2]
+    # counter tidak ada: tidak dicatat sebagai 0
+    del row["rx-byte"]
+    assert ukur(21) is None and "counter" in bw._status["pesan"]
+
+
 def test_redeem_komisi_mitra(siap):
     """Mitra mencairkan komisi sesuai kebutuhan: tidak boleh melebihi saldo (dikurangi yang masih menunggu), satu
     permintaan menunggu sekaligus, owner menyetujui (tercatat sebagai pembayaran komisi, bulan terlama dulu) atau
