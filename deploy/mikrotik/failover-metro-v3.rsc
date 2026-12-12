@@ -13,6 +13,10 @@
 #     beralamat MyRep (mis. WireGuard ke VPS) dihapus agar tidak tersangkut; koneksi pelanggan tetap dibiarkan selesai.
 #     Putaran yang berjalan > 15 detik dicatat "FAILOVER-METRO putaran lambat" (uji 13 Des: pindah ke MyRep baru
 #     100 detik setelah Metro terdeteksi gagal, tanpa error script; catatan ini untuk menemukan penyebabnya).
+#  F. (13 Des, uji ke-2) Penyebab jeda: saat kabel Metro lepas, rute CEK-METRO jatuh ke blackhole dan flood-ping
+#     mengabaikan timeout (satu putaran 1 menit 30 detik). Kini bila tidak ada rute CEK-METRO yang aktif, ping
+#     dilewati dan putaran langsung dihitung gagal. Sama untuk MyRep: rute CEK-MYREP ada tapi tidak ada yang aktif
+#     (ETH4 lepas) -> MyRep dianggap mati tanpa ping.
 # Prasyarat: v2.2 terpasang (tabel via-myrep, route & mangle KEMBALI-HALUS). Mode (comment amati/aktif),
 # scheduler, rute CEK-METRO, dan netwatch tidak diubah.
 # Cek MyRep memakai 2 rute /32 "CEK-MYREP" (192.5.5.241 dan 202.12.27.33 lewat 192.168.18.1%WAN MYREP ETH4) +
@@ -78,11 +82,12 @@
     \n        }\
     \n      }\
     \n    }\
+    \n    :local jalurMetro [:len [/ip route find where comment=\"CEK-METRO\" active]]\
     \n    :local hidup 0\
     \n    :local total 0\
     \n    :foreach t in={\"198.41.0.4\";\"199.7.83.42\";\"193.0.14.129\"} do={\
     \n      :set foTerima 0\
-    \n      /tool flood-ping \$t count=3 interval=200ms timeout=1000ms do={:set foTerima \$received}\
+    \n      :if (\$jalurMetro > 0) do={/tool flood-ping \$t count=3 interval=200ms timeout=1000ms do={:set foTerima \$received}}\
     \n      :set total (\$total + \$foTerima)\
     \n      :if (\$foTerima > 0) do={:set hidup (\$hidup + 1)}\
     \n    }\
@@ -101,11 +106,13 @@
     \n    :if ((\$foJalur = \"metro\") && (\$foGagal >= 2)) do={\
     \n      :local myrep 1\
     \n      :if ([:len [/ip route find comment=\"CEK-MYREP\"]] = 2) do={\
+    \n        :if ([:len [/ip route find where comment=\"CEK-MYREP\" active]] = 0) do={:set myrep 0} else={\
     \n        :do {\
     \n          :local n 0\
     \n          :foreach t in={\"192.5.5.241\";\"202.12.27.33\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms])}\
     \n          :set myrep \$n\
     \n        } on-error={:set myrep 1}\
+    \n        }\
     \n      }\
     \n      :if (\$myrep = 0) do={\
     \n        :if (\$foTahan != true) do={:log warning (\"FAILOVER DITAHAN: Metro gagal \" . \$hidup . \"/3 \" . \$total . \"/9, tapi MyRep juga tidak membalas\")}\
@@ -138,11 +145,13 @@
     \n    :if ((\$foJalur = \"myrep\") && (!\$baruPindah) && (\$foSehat < \$batas) && (\$total > 0)) do={\
     \n      :local myrep 1\
     \n      :if ([:len [/ip route find comment=\"CEK-MYREP\"]] = 2) do={\
+    \n        :if ([:len [/ip route find where comment=\"CEK-MYREP\" active]] = 0) do={:set myrep 0} else={\
     \n        :do {\
     \n          :local n 0\
     \n          :foreach t in={\"192.5.5.241\";\"202.12.27.33\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms])}\
     \n          :set myrep \$n\
     \n        } on-error={:set myrep 1}\
+    \n        }\
     \n      }\
     \n      :if (\$myrep = 0) do={:set foMyrepGagal (\$foMyrepGagal + 1)} else={:set foMyrepGagal 0}\
     \n      :if (\$foMyrepGagal >= 2) do={\
