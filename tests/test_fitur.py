@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import zipfile
 from datetime import datetime, timedelta
 
@@ -59,6 +60,10 @@ class FakeRes:
             rows = [{"name": getattr(self.mt, "identitas", "MikroTik")}]
         elif self.path == "/queue/simple":
             rows = list(getattr(self.mt, "queue", []))
+        elif self.path == "/system/script/environment":
+            rows = list(getattr(self.mt, "env", []))
+        elif self.path == "/system/script":
+            rows = list(getattr(self.mt, "script", []))
         else:
             rows = []
         if "name" in kw:
@@ -4969,18 +4974,20 @@ def test_paket_dibetulkan_tagihan_ikut(siap):
 
 
 def test_laporan_bandwidth_wan(siap):
-    """Laporan bandwidth negosiasi: counter WAN tiap 5 menit -> rata-rata Mbps per 5 menit; laporan bulan: rata & P95
-    jam padat, puncak + waktunya, kuota, per hari; ekspor Excel; owner saja. Counter mundur (restart) dilewati."""
+    """Laporan bandwidth negosiasi: counter jalur ke OLT tiap 5 menit -> rata-rata Mbps per 5 menit (tx router = unduh
+    pelanggan); laporan bulan: rata & P95 jam padat, puncak + waktunya, kuota, per hari; ekspor Excel; owner saja.
+    Counter mundur (restart) dilewati."""
     main, o, k, m = siap
     import indeso.bandwidth as bw
-    main.CONFIG.update(BW_WAN="ether1", BW_JAM_PADAT="19-23")
-    counter = {"rx": 0, "tx": 0}
+    main.CONFIG.update(BW_IF="SFP OLT", BW_JAM_PADAT="19-23")
+    counter = {"rx": 0, "tx": 0}                  # rx = unduh pelanggan, tx = unggah pelanggan
+    bw._deteksi.update(iface=[], pada=0.0)
 
     class Pool:
         def get_api(self):
             class Res:
-                def get(self, name=None):
-                    return [{"name": "ether1", "rx-byte": str(counter["rx"]), "tx-byte": str(counter["tx"])}] if name == "ether1" else []
+                def get(self, name=None, **kw):     # di jalur ke OLT, tx router = unduh pelanggan
+                    return [{"name": "SFP OLT", "rx-byte": str(counter["tx"]), "tx-byte": str(counter["rx"])}] if name == "SFP OLT" else []
 
             class Api:
                 def get_resource(self, path):
@@ -5024,25 +5031,111 @@ def test_laporan_bandwidth_wan(siap):
     # P95 nearest-rank: 20 sampel -> nilai ke-19 (spike tertinggi dibuang), bukan nilai maksimum
     assert bw._p95(list(range(1, 21))) == 19 and bw._p95([5]) == 5
     # interface WAN salah: status jelas, tidak ada baris tersimpan
-    main.CONFIG["BW_WAN"] = "ether9"
+    main.CONFIG["BW_IF"] = "ether9"
     assert bw.ukur_bw(hari + timedelta(days=1, minutes=6), mono + 600) is None
     assert o.get(f"/api/bandwidth?periode={per}").json()["status"] == {**bw._status, "ok": False}
     assert "ether9" in bw._status["pesan"]
-    # deteksi otomatis RouterOS 6: gateway hanya IP, interface dari gateway-status; hasilnya disimpan 1 jam
-    main.CONFIG.update(BW_WAN="", UPSTREAM_WAN="")
-    bw._deteksi.update(iface=None, pada=0.0)
-    baca_rute = []
+    # Otomatis: interface server PPPoE yang hidup (jalur pelanggan), WAN mana pun yang dipakai
+    main.CONFIG.update(BW_IF="", UPSTREAM_TRAFIK_IF="")
+    server = {"/interface/pppoe-server/server": [{"interface": "SFP OLT"}, {"interface": "VLAN220-METRO"},
+                                                 {"interface": "SFP OLT"}, {"interface": "ether9", "disabled": "true"}]}
 
-    class ApiRos6:
+    class ApiServer:
         def get_resource(self, path):
             class R:
                 def get(self_, **kw):
-                    baca_rute.append(path)
-                    return [{"dst-address": "0.0.0.0/0", "gateway": "100.64.0.1", "active": "true",
-                             "gateway-status": "100.64.0.1 reachable via  ether1"}]
+                    return [dict(x) for x in server.get(path, [])]
             return R()
-    assert bw._iface_wan(ApiRos6()) == ["ether1"] and bw._iface_wan(ApiRos6()) == ["ether1"]
-    assert len(baca_rute) <= 2                                   # panggilan kedua memakai hasil tersimpan
+    assert bw._iface_ukur(ApiServer()) == ["SFP OLT", "VLAN220-METRO"]
+    # Failover Metro/MyRep (RouterOS 7): WAN utama = default route aktif di tabel main, BUKAN route tabel via-myrep
+    # yang selalu aktif; laporan bandwidth menjumlah semua WAN (aktif + cadangan, gateway IP dicocokkan ke subnet).
+    data = {"/ip/route": [
+                {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1%WAN MYREP ETH4", "active": "true",
+                 "routing-table": "via-myrep"},
+                {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1", "active": "false", "routing-table": "main"},
+                {"dst-address": "0.0.0.0/0", "gateway": "172.16.36.1", "immediate-gw": "172.16.36.1%WAN METRO SFP",
+                 "active": "true", "routing-table": "main"},
+                {"dst-address": "198.41.0.4/32", "gateway": "172.16.36.1", "active": "true"}],
+            "/ip/address": [{"address": "192.168.18.5/24", "interface": "WAN MYREP ETH4"},
+                            {"address": "172.16.36.243/24", "interface": "WAN METRO SFP"}],
+            "/ip/dhcp-client": [{"interface": "WAN METRO SFP"}, {"interface": "WAN MYREP ETH4", "add-default-route": "no"}]}
+
+    class Api7:
+        def get_resource(self, path):
+            class R:
+                def get(self_, **kw):
+                    return [dict(x) for x in data.get(path, [])]
+            return R()
+    assert main._deteksi_wan(Api7()) == ("WAN METRO SFP", "172.16.36.1")
+    assert main._semua_wan(Api7()) == ["WAN METRO SFP", "WAN MYREP ETH4"]
+
+
+def test_bandwidth_dua_wan_dan_kuota_pelanggan(siap):
+    """Pengukuran di jalur ke OLT: beberapa interface dijumlah dengan porsi tiap interface; interface WAN otomatis
+    dibaca dengan arah terbalik; sumber data campuran dalam sebulan ditandai. Pemakaian pelanggan dari counter
+    interface PPPoE: rata-rata 5 menit yang sebenarnya (bukan sampel 1 detik) dan kuota GB; sesi yang tersambung ulang
+    tidak menghasilkan angka palsu."""
+    main, o, k, m = siap
+    import indeso.bandwidth as bw
+    main.CONFIG.update(BW_IF="SFP OLT,VLAN220-METRO", BW_JAM_PADAT="19-23")
+    bw._deteksi.update(iface=["WAN METRO SFP"], pada=time.monotonic())      # WAN hasil deteksi (disimpan 1 jam)
+    c = {"SFP OLT": [0, 0], "VLAN220-METRO": [0, 0], "WAN METRO SFP": [0, 0]}   # [rx-byte, tx-byte] router
+
+    class Pool:
+        def get_api(self):
+            class Res:
+                def get(self, name=None, **kw):
+                    return [{"name": name, "rx-byte": str(c[name][0]), "tx-byte": str(c[name][1])}] if name in c else []
+
+            class Api:
+                def get_resource(self, path):
+                    return Res()
+            return Api()
+
+        def disconnect(self):
+            pass
+    main._mikrotik_pool = lambda lokasi=1: Pool()
+    bw._terakhir.clear()
+    per = datetime.now().strftime("%Y-%m")
+    hari = datetime.now().replace(day=1, hour=20, minute=0, second=0, microsecond=0)
+    assert bw.ukur_bw(hari, 1000.0) is None
+    # unduh pelanggan = tx router: 30 Mbps lewat SFP OLT, 20 Mbps lewat VLAN220; unggah (rx) 5 Mbps tidak tertukar
+    c["SFP OLT"][1] += 30 * 300 * 1_000_000 // 8
+    c["SFP OLT"][0] += 5 * 300 * 1_000_000 // 8
+    c["VLAN220-METRO"][1] += 20 * 300 * 1_000_000 // 8
+    b = bw.ukur_bw(hari + timedelta(minutes=5), 1300.0)
+    assert b["unduh_mbps"] == 50.0 and b["unggah_mbps"] == 5.0 and b["iface"] == "SFP OLT,VLAN220-METRO"
+    lap = o.get(f"/api/bandwidth?periode={per}").json()
+    w = {x["iface"]: x for x in lap["per_wan"]}
+    assert w["SFP OLT"]["kuota_unduh_gb"] == 1.1 and w["VLAN220-METRO"]["kuota_unduh_gb"] == 0.8
+    assert w["SFP OLT"]["porsi_persen"] == 60 and lap["ringkas"]["kuota_unduh_gb"] == 1.9
+    assert "jalur ke OLT" not in lap["wan"] and lap["sumber"][0]["iface"] == "SFP OLT,VLAN220-METRO"
+    assert o.get(f"/api/bandwidth/ekspor?periode={per}").status_code == 200
+    # Interface WAN dibaca dengan arah WAN (rx = unduh); bulan berisi dua sumber -> dua baris sumber
+    main.CONFIG["BW_IF"] = "WAN METRO SFP"
+    bw._terakhir.clear()
+    assert bw.ukur_bw(hari + timedelta(minutes=10), 1600.0) is None
+    c["WAN METRO SFP"][0] += 40 * 300 * 1_000_000 // 8
+    assert bw.ukur_bw(hari + timedelta(minutes=15), 1900.0)["unduh_mbps"] == 40.0
+    assert [x["iface"] for x in o.get(f"/api/bandwidth?periode={per}").json()["sumber"]] == \
+        ["SFP OLT,VLAN220-METRO", "WAN METRO SFP"]
+
+    # Pelanggan: counter <pppoe-NAMA>; tx router = unduh pelanggan
+    main._ctr_pppoe.clear()
+    rows = lambda budi_tx, ani_tx: [{"name": "<pppoe-budi>", "rx-byte": "0", "tx-byte": str(budi_tx)},
+                                    {"name": "<pppoe-ani>", "rx-byte": "0", "tx-byte": str(ani_tx)}]
+    assert main._hitung_counter_pppoe(1, rows(0, 0), {"budi": 3600, "ani": 3600}, 0.0) == ({}, [])
+    rata, vol = main._hitung_counter_pppoe(1, rows(10 * 300 * 1_000_000 // 8, 5_000_000_000),
+                                           {"budi": 3900, "ani": 100}, 300.0)
+    assert rata == {"budi": (10.0, 0.0)}                    # ani tersambung ulang (uptime < jeda): dilewati
+    assert vol == [("budi", 375.0, 0.0)]
+    main._simpan_kuota(vol)
+    main._simpan_kuota(vol)
+    t = main._tren_optik("budi")
+    assert t["kuota_24jam_gb"] == 0.75 and t["kuota_30hari_gb"] == 0.8
+    # sesi hilang -> patokan dibuang
+    main._hitung_counter_pppoe(1, rows(0, 0)[:1], {"budi": 4200}, 600.0)
+    assert (1, "ani") not in main._ctr_pppoe
 
 
 def test_redeem_komisi_mitra(siap):
@@ -5763,6 +5856,64 @@ def test_alert_link_dan_pppoe_turun(app):
     kirim(29)
     mt.active = dict(list(mt.active.items())[:17])
     assert kirim(30) == []
+
+
+def test_pengawas_failover_metro(app):
+    """Script failover v3 diawasi lewat variabel global: pindah/kembali jalur, ditahan, rusak, dan MACET
+    (foPutaran tidak bertambah 3 menit) dikabarkan; tanpa script terpasang tidak ada kabar apa pun."""
+    main = app
+    from indeso import link
+    link._port.clear()
+    link._pppoe.clear()
+    link._fo.clear()
+    mt = main._mt
+    mt.interfaces = []
+    t0, m0 = datetime(2026, 12, 12, 23, 0, 0), 5000.0
+    kirim = lambda i: link.pantau_link(t0 + timedelta(seconds=30 * i), m0 + 30 * i)
+    assert kirim(0) == [] and kirim(1) == []                  # script belum terpasang: diam
+    st = {"foPutaran": 10, "foJalur": "metro", "foRusak": "false", "foTahan": "false"}
+    def env(**ubah):
+        st.update(ubah)
+        mt.env = [{"name": k, "value": str(v)} for k, v in st.items()]
+    mt.script = [{"name": "failover-metro", "comment": "aktif"}]
+    env()
+    assert kirim(2) == []                                     # patokan
+    env(foPutaran=13)
+    assert kirim(3) == []
+    env(foPutaran=16, foJalur="myrep")
+    p = kirim(4)
+    assert len(p) == 1 and "pindah ke MyRep" in p[0] and "amati" not in p[0]
+    env(foPutaran=40, foJalur="metro")
+    p = kirim(14)
+    assert len(p) == 1 and "kembali ke Metro" in p[0] and "5 menit di MyRep" in p[0]
+    # Macet: foPutaran diam 3 menit -> sekali kabar, lalu kabar jalan lagi
+    for i in range(15, 20):
+        assert kirim(i) == []
+    p = kirim(20)
+    assert len(p) == 1 and "MACET" in p[0] and "tidak akan terjadi" in p[0]
+    assert kirim(21) == []
+    env(foPutaran=41)
+    p = kirim(22)
+    assert len(p) == 1 and "jalan lagi" in p[0]
+    # Ditahan (MyRep juga mati) dan rusak: masing-masing sekali
+    env(foPutaran=44, foTahan="true")
+    p = kirim(23)
+    assert len(p) == 1 and "MyRep juga tidak membalas" in p[0]
+    env(foPutaran=47)
+    assert kirim(24) == []
+    env(foPutaran=50, foRusak="true", foTahan="false")
+    p = kirim(25)
+    assert len(p) == 1 and "RUSAK" in p[0]
+    # Mode amati: diberi tanda simulasi
+    mt.script = [{"name": "failover-metro", "comment": "amati"}]
+    env(foPutaran=53, foRusak="false", foJalur="myrep")
+    p = kirim(26)
+    assert len(p) == 1 and "pindah ke MyRep" in p[0] and "mode amati" in p[0]
+    # MikroTik tak terbaca: status dilupakan, tidak ada kabar macet palsu setelahnya
+    mt.mati = True
+    assert kirim(27) == []
+    mt.mati = False
+    assert kirim(28) == [] and kirim(33) == []
 
 
 def test_portal_spanduk_gangguan_dan_pengumuman(app):
