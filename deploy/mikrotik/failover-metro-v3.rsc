@@ -1,7 +1,7 @@
 # INDESO failover Metro v3 — MikroTik Temanggung (RouterOS 7.8). Isi: hanya ISI script failover-metro.
 # Dibanding v2.2 (deteksi & "kembali halus" tetap sama):
 #  A. Kunci anti-tumpang-tindih (foKunci, kedaluwarsa 60 detik): putaran baru berhenti selama putaran sebelumnya
-#     belum selesai. (Catatan 13 Des: log ganda di detik yang sama ternyata dari aturan logging, script & warning
+#     belum selesai. (Catatan 13 Des: log ganda di detik yang sama kemungkinan besar dari aturan logging, script & warning
 #     sama-sama ke disk; bukan dua putaran.)
 #  B. Cek MyRep sebelum pindah (ping 2 root server lewat rute CEK-MYREP): MyRep juga mati -> tidak pindah,
 #     log "FAILOVER DITAHAN". Sedang di MyRep lalu MyRep mati 2 putaran sementara Metro masih membalas
