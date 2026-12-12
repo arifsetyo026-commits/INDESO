@@ -5045,8 +5045,87 @@ def test_laporan_bandwidth_wan(siap):
                     return [{"dst-address": "0.0.0.0/0", "gateway": "100.64.0.1", "active": "true",
                              "gateway-status": "100.64.0.1 reachable via  ether1"}]
             return R()
-    assert bw._iface_wan(ApiRos6()) == ["ether1"] and bw._iface_wan(ApiRos6()) == ["ether1"]
-    assert len(baca_rute) <= 2                                   # panggilan kedua memakai hasil tersimpan
+    assert bw._iface_wan(ApiRos6()) == ["ether1"]
+    n_baca = len(baca_rute)
+    assert bw._iface_wan(ApiRos6()) == ["ether1"] and len(baca_rute) == n_baca   # kedua: hasil tersimpan
+    # Failover Metro/MyRep (RouterOS 7): WAN utama = default route aktif di tabel main, BUKAN route tabel via-myrep
+    # yang selalu aktif; laporan bandwidth menjumlah semua WAN (aktif + cadangan, gateway IP dicocokkan ke subnet).
+    data = {"/ip/route": [
+                {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1%WAN MYREP ETH4", "active": "true",
+                 "routing-table": "via-myrep"},
+                {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1", "active": "false", "routing-table": "main"},
+                {"dst-address": "0.0.0.0/0", "gateway": "172.16.36.1", "immediate-gw": "172.16.36.1%WAN METRO SFP",
+                 "active": "true", "routing-table": "main"},
+                {"dst-address": "198.41.0.4/32", "gateway": "172.16.36.1", "active": "true"}],
+            "/ip/address": [{"address": "192.168.18.5/24", "interface": "WAN MYREP ETH4"},
+                            {"address": "172.16.36.243/24", "interface": "WAN METRO SFP"}],
+            "/ip/dhcp-client": [{"interface": "WAN METRO SFP"}, {"interface": "WAN MYREP ETH4", "add-default-route": "no"}]}
+
+    class Api7:
+        def get_resource(self, path):
+            class R:
+                def get(self_, **kw):
+                    return [dict(x) for x in data.get(path, [])]
+            return R()
+    assert main._deteksi_wan(Api7()) == ("WAN METRO SFP", "172.16.36.1")
+    assert main._semua_wan(Api7()) == ["WAN METRO SFP", "WAN MYREP ETH4"]
+
+
+def test_bandwidth_dua_wan_dan_kuota_pelanggan(siap):
+    """Dua WAN (failover): laporan menjumlah keduanya dan mencatat porsi tiap WAN. Pemakaian pelanggan dari counter
+    interface PPPoE: rata-rata 5 menit yang sebenarnya (bukan sampel 1 detik) dan kuota GB; sesi yang tersambung ulang
+    tidak menghasilkan angka palsu."""
+    main, o, k, m = siap
+    import indeso.bandwidth as bw
+    main.CONFIG.update(BW_WAN="WAN METRO SFP,WAN MYREP ETH4", BW_JAM_PADAT="19-23")
+    c = {"WAN METRO SFP": 0, "WAN MYREP ETH4": 0}
+
+    class Pool:
+        def get_api(self):
+            class Res:
+                def get(self, name=None):
+                    return [{"name": name, "rx-byte": str(c[name]), "tx-byte": "0"}] if name in c else []
+
+            class Api:
+                def get_resource(self, path):
+                    return Res()
+            return Api()
+
+        def disconnect(self):
+            pass
+    main._mikrotik_pool = lambda lokasi=1: Pool()
+    bw._terakhir.clear()
+    per = datetime.now().strftime("%Y-%m")
+    hari = datetime.now().replace(day=1, hour=20, minute=0, second=0, microsecond=0)
+    assert bw.ukur_bw(hari, 1000.0) is None
+    # 5 menit lewat Metro 30 Mbps, lalu failover: 5 menit lewat MyRep 20 Mbps
+    c["WAN METRO SFP"] += 30 * 300 * 1_000_000 // 8
+    b1 = bw.ukur_bw(hari + timedelta(minutes=5), 1300.0)
+    c["WAN MYREP ETH4"] += 20 * 300 * 1_000_000 // 8
+    b2 = bw.ukur_bw(hari + timedelta(minutes=10), 1600.0)
+    assert b1["unduh_mbps"] == 30.0 and b2["unduh_mbps"] == 20.0
+    lap = o.get(f"/api/bandwidth?periode={per}").json()
+    w = {x["iface"]: x for x in lap["per_wan"]}
+    assert w["WAN METRO SFP"]["kuota_unduh_gb"] == 1.1 and w["WAN MYREP ETH4"]["kuota_unduh_gb"] == 0.8
+    assert w["WAN METRO SFP"]["porsi_persen"] == 60 and lap["ringkas"]["kuota_unduh_gb"] == 1.9
+    assert o.get(f"/api/bandwidth/ekspor?periode={per}").status_code == 200
+
+    # Pelanggan: counter <pppoe-NAMA>; tx router = unduh pelanggan
+    main._ctr_pppoe.clear()
+    rows = lambda budi_tx, ani_tx: [{"name": "<pppoe-budi>", "rx-byte": "0", "tx-byte": str(budi_tx)},
+                                    {"name": "<pppoe-ani>", "rx-byte": "0", "tx-byte": str(ani_tx)}]
+    assert main._hitung_counter_pppoe(1, rows(0, 0), {"budi": 3600, "ani": 3600}, 0.0) == ({}, [])
+    rata, vol = main._hitung_counter_pppoe(1, rows(10 * 300 * 1_000_000 // 8, 5_000_000_000),
+                                           {"budi": 3900, "ani": 100}, 300.0)
+    assert rata == {"budi": (10.0, 0.0)}                    # ani tersambung ulang (uptime < jeda): dilewati
+    assert vol == [("budi", 375.0, 0.0)]
+    main._simpan_kuota(vol)
+    main._simpan_kuota(vol)
+    t = main._tren_optik("budi")
+    assert t["kuota_24jam_gb"] == 0.75 and t["kuota_30hari_gb"] == 0.8
+    # sesi hilang -> patokan dibuang
+    main._hitung_counter_pppoe(1, rows(0, 0)[:1], {"budi": 4200}, 600.0)
+    assert (1, "ani") not in main._ctr_pppoe
 
 
 def test_redeem_komisi_mitra(siap):

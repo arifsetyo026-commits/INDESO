@@ -35,6 +35,7 @@ import contextlib
 import csv
 import functools
 import io
+import ipaddress
 import hashlib
 import json
 import math
@@ -369,6 +370,8 @@ class PPPoEUser(BaseModel):
     service: Optional[str] = None
     rx_mbps: Optional[float] = None        # kecepatan sesaat, hasil monitor-traffic
     tx_mbps: Optional[float] = None
+    rx_rata_mbps: Optional[float] = None   # rata-rata 5 menit terakhir dari counter byte interface PPPoE
+    tx_rata_mbps: Optional[float] = None
     rate_limit_raw: Optional[str] = None   # mis. "5M/10M", apa adanya dari MikroTik
     rate_limit_mbps: Optional[float] = None  # angka terbesar dari rate_limit_raw, buat perbandingan
     nama: Optional[str] = None
@@ -425,7 +428,59 @@ class DashboardData(BaseModel):
 
 # Bandwidth & batas paket semua pelanggan cukup dibaca sekali per catatan riwayat (5 menit), bukan tiap
 # putaran pemantauan. Di antara itu nilai terakhir dipakai ulang. Diagnosa membaca satu pelanggan langsung.
-_trafik = {"terakhir": 0.0, "bw": {}, "limit": {}}
+_trafik = {"terakhir": 0.0, "bw": {}, "limit": {}, "rata": {}}
+# Counter byte interface <pppoe-NAMA> per pelanggan: (lokasi, nama) -> (monotonic, rx_byte, tx_byte). Selisih antar
+# pembacaan 5 menit = RATA-RATA Mbps yang sebenarnya + volume (MB). monitor-traffic hanya sampel 1 detik: untuk
+# pelanggan yang streaming/unduh sesekali, sampel itu bisa jatuh tepat saat diam (0) atau saat lonjakan.
+_ctr_pppoe: dict = {}
+
+
+def _hitung_counter_pppoe(lokasi: int, rows: list, uptime: dict, mono: float) -> tuple[dict, list]:
+    """rows: /interface (pppoe-in). Kembalikan ({nama: (unduh_mbps, unggah_mbps)}, [(nama, unduh_mb, unggah_mb)]).
+    Sesi yang tersambung ulang (counter mundur / uptime lebih pendek dari jeda) atau jeda tak wajar dilewati."""
+    rata, volume = {}, []
+    for r in rows:
+        n = str(r.get("name") or "")
+        if not (n.startswith("<pppoe-") and n.endswith(">")):
+            continue
+        nama = n[len("<pppoe-"):-1]
+        try:
+            rx, tx = int(r.get("rx-byte") or 0), int(r.get("tx-byte") or 0)
+        except (TypeError, ValueError):
+            continue
+        k = (lokasi, nama)
+        lama = _ctr_pppoe.get(k)
+        _ctr_pppoe[k] = (mono, rx, tx)
+        if not lama:
+            continue
+        detik = mono - lama[0]
+        up = uptime.get(nama)
+        if detik < 60 or detik > 1800 or rx < lama[1] or tx < lama[2] or (up is not None and up < detik):
+            continue
+        # Sisi server PPPoE: tx router = unduh pelanggan, rx router = unggah pelanggan.
+        un, ug = (tx - lama[2]) * 8 / detik / 1e6, (rx - lama[1]) * 8 / detik / 1e6
+        rata[nama] = (round(un, 2), round(ug, 2))
+        volume.append((nama, round((tx - lama[2]) / 1e6, 2), round((rx - lama[1]) / 1e6, 2)))
+    aktif = {str(r.get("name") or "") for r in rows}
+    for k in [k for k in _ctr_pppoe if k[0] == lokasi and f"<pppoe-{k[1]}>" not in aktif]:
+        del _ctr_pppoe[k]                                    # sesi sudah tidak ada
+    return rata, volume
+
+
+def _simpan_kuota(volume: list, sekarang: Optional[datetime] = None) -> None:
+    """Tambahkan volume (MB) ke ember per jam per pelanggan (tabel usage_kuota, disimpan 400 hari)."""
+    if not volume:
+        return
+    sekarang = sekarang or datetime.now()
+    jam = sekarang.strftime("%Y-%m-%dT%H:00")
+    with db("riwayat", polos=True) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS usage_kuota (jam TEXT NOT NULL, username TEXT NOT NULL, "
+                     "unduh_mb REAL NOT NULL DEFAULT 0, unggah_mb REAL NOT NULL DEFAULT 0, PRIMARY KEY (jam, username))")
+        conn.executemany("INSERT INTO usage_kuota (jam, username, unduh_mb, unggah_mb) VALUES (?,?,?,?) "
+                         "ON CONFLICT(jam, username) DO UPDATE SET unduh_mb = unduh_mb + excluded.unduh_mb, "
+                         "unggah_mb = unggah_mb + excluded.unggah_mb", [(jam, n, u, g) for n, u, g in volume])
+        conn.execute("DELETE FROM usage_kuota WHERE jam < ?", ((sekarang - timedelta(days=400)).strftime("%Y-%m-%dT%H:00"),))
+        conn.commit()
 
 
 def _mt_lokasi(lokasi: int):
@@ -518,6 +573,7 @@ def fetch_pppoe_active(dengan_trafik: bool = True, nama: Optional[str] = None) -
         _trafik["bw"].update(bw)
         _trafik["limit"].update(limit)
         return users, err
+    _trafik["volume"] = []
     users, err, bw, limit = _pppoe_active_satu(1, dengan_trafik, None)
     bw, limit = dict(bw), dict(limit)
     for lok in _lokasi_mt_lain():
@@ -528,6 +584,10 @@ def fetch_pppoe_active(dengan_trafik: bool = True, nama: Optional[str] = None) -
         limit.update(limit2)
     if dengan_trafik:
         _trafik.update(terakhir=time.monotonic(), bw=bw, limit=limit)
+        try:
+            _simpan_kuota(_trafik.pop("volume", []))
+        except Exception as e:
+            logger.warning(f"Gagal simpan kuota pelanggan: {e}")
     return users, err
 
 
@@ -569,6 +629,15 @@ def _pppoe_active_satu(lokasi: int, dengan_trafik: bool, nama: Optional[str]) ->
                         bw_by_username[username] = (rx_mbps, tx_mbps)
             except Exception as e:
                 logger.warning(f"Gagal ambil bandwidth (monitor-traffic): {e}")
+        if dengan_trafik and not nama:
+            try:
+                rows = api.get_resource("/interface").get(type="pppoe-in")
+                uptime = {i.get("name"): parse_uptime_to_seconds(i.get("uptime", "-")) for i in active_list}
+                rata, volume = _hitung_counter_pppoe(lokasi, rows, uptime, time.monotonic())
+                _trafik["rata"].update(rata)
+                _trafik.setdefault("volume", []).extend(volume)
+            except Exception as e:
+                logger.warning(f"Gagal baca counter PPPoE: {e}")
 
         # /ppp/active tidak membawa rate-limit — batas paket yang benar-benar
         # berlaku ada di antrean dinamis "<pppoe-NAMA>" (max-limit).
@@ -587,6 +656,7 @@ def _pppoe_active_satu(lokasi: int, dengan_trafik: bool, nama: Optional[str]) ->
         for item in active_list:
             username = item.get("name", "-")
             rx_mbps, tx_mbps = bw_by_username.get(username, (None, None))
+            rx_rata, tx_rata = _trafik["rata"].get(username, (None, None))
             rate_raw, rate_mbps = _parse_rate_limit(item.get("rate-limit") or limit_by_username.get(username))
             uptime = item.get("uptime", "-")
             users.append(
@@ -599,6 +669,8 @@ def _pppoe_active_satu(lokasi: int, dengan_trafik: bool, nama: Optional[str]) ->
                     service=item.get("service", "pppoe"),
                     rx_mbps=rx_mbps,
                     tx_mbps=tx_mbps,
+                    rx_rata_mbps=rx_rata,
+                    tx_rata_mbps=tx_rata,
                     rate_limit_raw=rate_raw,
                     rate_limit_mbps=rate_mbps,
                 )
@@ -1647,6 +1719,11 @@ def init_history_db() -> None:
                 hilang_persen INTEGER
             )
         """)
+        for kolom in ("rx_rata_mbps", "tx_rata_mbps"):   # rata-rata 5 menit dari counter (data lama: kosong)
+            try:
+                conn.execute(f"ALTER TABLE usage_history ADD COLUMN {kolom} REAL")
+            except sqlite3.OperationalError:
+                pass
         conn.execute("CREATE TABLE IF NOT EXISTS upstream_trafik (ts TEXT NOT NULL, rx_mbps REAL, tx_mbps REAL)")
         try:   # sisi pengukuran: 'pelanggan' (jalur ke OLT) atau 'wan'; data lama tanpa sisi = dari satu WAN
             conn.execute("ALTER TABLE upstream_trafik ADD COLUMN sisi TEXT")
@@ -1874,9 +1951,11 @@ def log_history_snapshot(dashboard: DashboardData) -> None:
             ],
         )
         conn.executemany(
-            "INSERT INTO usage_history (ts, username, rx_mbps, tx_mbps, rate_limit_mbps, uptime_seconds) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO usage_history (ts, username, rx_mbps, tx_mbps, rate_limit_mbps, uptime_seconds, rx_rata_mbps, "
+            "tx_rata_mbps) VALUES (?,?,?,?,?,?,?,?)",
             [
-                (now_iso, u.username, u.rx_mbps, u.tx_mbps, u.rate_limit_mbps, u.uptime_seconds)
+                (now_iso, u.username, u.rx_mbps, u.tx_mbps, u.rate_limit_mbps, u.uptime_seconds, u.rx_rata_mbps,
+                 u.tx_rata_mbps)
                 for u in dashboard.pppoe_users
             ],
         )
@@ -1932,12 +2011,13 @@ def get_boncos_candidates() -> list[dict]:
         rows = conn.execute(
             """
             SELECT username,
-                   AVG(MAX(rx_mbps, tx_mbps)) AS avg_usage,
-                   MAX(MAX(rx_mbps, tx_mbps)) AS peak_usage,
+                   AVG(COALESCE(MAX(rx_rata_mbps, tx_rata_mbps), MAX(rx_mbps, tx_mbps))) AS avg_usage,
+                   MAX(MAX(COALESCE(rx_mbps, 0), COALESCE(tx_mbps, 0),
+                           COALESCE(rx_rata_mbps, 0), COALESCE(tx_rata_mbps, 0))) AS peak_usage,
                    AVG(rate_limit_mbps) AS rate_limit_mbps,
                    COUNT(*) AS sample_count
             FROM usage_history
-            WHERE ts >= ? AND rx_mbps IS NOT NULL
+            WHERE ts >= ? AND (rx_mbps IS NOT NULL OR rx_rata_mbps IS NOT NULL)
             GROUP BY username
             """,
             (since,),
@@ -12729,14 +12809,24 @@ _upstream: dict = {"terakhir": None, "wan": None, "gateway": None, "buruk": 0, "
                    "alert_buruk": False, "alert_penuh": False, "mulai_buruk": None}
 
 
+def _rute_utama(r: dict) -> bool:
+    """Route milik tabel utama. Default route di tabel lain (mis. via-myrep untuk policy routing failover "kembali
+    halus") selalu aktif walau bukan jalur internet yang sedang dipakai, jadi tidak boleh dianggap WAN utama."""
+    if r.get("routing-mark"):                                   # RouterOS 6
+        return False
+    return str(r.get("routing-table") or "main") == "main"     # RouterOS 7
+
+
 def _deteksi_wan(api) -> tuple[Optional[str], Optional[str]]:
-    """(interface WAN, IP gateway ISP) dari default route yang aktif."""
+    """(interface WAN, IP gateway ISP) dari default route yang aktif di tabel utama."""
     try:
         rute = api.get_resource("/ip/route").get()
     except Exception:
         return None, None
     for r in rute:
         if r.get("dst-address") != "0.0.0.0/0" or str(r.get("active", "true")).lower() not in ("true", "yes"):
+            continue
+        if not _rute_utama(r):
             continue
         gw = str(r.get("gateway") or "")
         iface, ip = None, None
@@ -12751,6 +12841,55 @@ def _deteksi_wan(api) -> tuple[Optional[str], Optional[str]]:
             ip = ip or ig.split("%", 1)[0]
         return iface, ip
     return None, None
+
+
+def _semua_wan(api) -> list[str]:
+    """Semua interface WAN (ISP): interface tiap default route di tabel utama, yang aktif maupun cadangan, ditambah
+    DHCP client yang memasang default route. Yang aktif di urutan pertama. Dengan failover Metro/MyRep, pemakaian
+    bandwidth harus dijumlah dari semua WAN: saat failover trafik pindah ke WAN cadangan."""
+    try:
+        rute = api.get_resource("/ip/route").get()
+    except Exception:
+        rute = []
+    jaringan = []
+    try:
+        for a in api.get_resource("/ip/address").get():
+            try:
+                jaringan.append((ipaddress.ip_interface(a.get("address") or "").network, a.get("interface")))
+            except ValueError:
+                continue
+    except Exception:
+        pass
+
+    def iface_dari(r: dict) -> Optional[str]:
+        gw, ig = str(r.get("gateway") or ""), str(r.get("immediate-gw") or "")
+        m = re.match(r"^(\d+\.\d+\.\d+\.\d+)(?:%(.+))?$", gw)
+        if m and m.group(2):
+            return m.group(2)
+        if "%" in ig:
+            return ig.split("%", 1)[1]
+        if m:
+            ip = ipaddress.ip_address(m.group(1))
+            return next((i for net, i in jaringan if ip in net), None)
+        return gw or None
+
+    ya = lambda v: str(v).lower() in ("true", "yes")
+    bawaan = [r for r in rute if r.get("dst-address") == "0.0.0.0/0" and _rute_utama(r) and not ya(r.get("disabled"))
+              and not ya(r.get("blackhole")) and r.get("type") not in ("blackhole", "unreachable", "prohibit")]
+    bawaan.sort(key=lambda r: not ya(r.get("active")))
+    hasil: list[str] = []
+    for r in bawaan:
+        i = iface_dari(r)
+        if i and i not in hasil:
+            hasil.append(i)
+    try:
+        for d in api.get_resource("/ip/dhcp-client").get():
+            i = d.get("interface")
+            if i and i not in hasil and not ya(d.get("disabled")) and str(d.get("add-default-route") or "yes") != "no":
+                hasil.append(i)
+    except Exception:
+        pass
+    return hasil
 
 
 def _tujuan_upstream(gateway: Optional[str]) -> list[tuple[str, str]]:
@@ -12776,6 +12915,28 @@ def _interface_pelanggan(api) -> list:
                               if s.get("interface") and str(s.get("disabled", "false")).lower() not in ("true", "yes")))
 
 
+_ctr_upstream: dict = {}       # interface -> (monotonic, rx_byte, tx_byte)
+
+
+def _laju_counter_upstream(api, ifaces: list, mono: float) -> tuple[Optional[float], Optional[float]]:
+    """(bit/detik masuk, bit/detik keluar) rata-rata sejak pembacaan sebelumnya, dijumlah semua interface; (None, None)
+    bila ada interface yang belum punya patokan, counter mundur, atau jeda di luar 30 detik–15 menit."""
+    res, masuk, keluar, sah = api.get_resource("/interface"), 0.0, 0.0, True
+    for nama in ifaces:
+        rows = res.get(name=nama)
+        if not rows:
+            return None, None
+        rx, tx = int(rows[0].get("rx-byte") or 0), int(rows[0].get("tx-byte") or 0)
+        lama = _ctr_upstream.get(nama)
+        _ctr_upstream[nama] = (mono, rx, tx)
+        if not lama or not 30 <= mono - lama[0] <= 900 or rx < lama[1] or tx < lama[2]:
+            sah = False
+            continue
+        masuk += (rx - lama[1]) * 8 / (mono - lama[0])
+        keluar += (tx - lama[2]) * 8 / (mono - lama[0])
+    return (masuk, keluar) if sah else (None, None)
+
+
 def ukur_upstream(sekarang: Optional[datetime] = None) -> Optional[dict]:
     """Satu kali pengukuran. Kembalikan ringkasan, atau None bila MikroTik tidak terhubung."""
     sekarang = sekarang or datetime.now()
@@ -12790,11 +12951,19 @@ def ukur_upstream(sekarang: Optional[datetime] = None) -> Optional[dict]:
         lan = _interface_pelanggan(api)
         sisi, trafik_if = ("pelanggan", lan) if lan else ("wan", [wan] if wan else [])
         if trafik_if:
+            # Utama: rata-rata sejak pengukuran sebelumnya dari counter byte (tidak tertipu sampel 1 detik yang kebetulan
+            # jatuh saat sepi/lonjakan). Cadangan (pengukuran pertama / jeda tak wajar): monitor-traffic sesaat.
             try:
-                baris = api.get_resource("/interface").call(
-                    "monitor-traffic", {"interface": ",".join(trafik_if), "once": ""}) or []
-                masuk = sum(int(b.get("rx-bits-per-second", 0) or 0) for b in baris)
-                keluar = sum(int(b.get("tx-bits-per-second", 0) or 0) for b in baris)
+                masuk, keluar = _laju_counter_upstream(api, trafik_if, time.monotonic())
+            except Exception as e:
+                masuk = keluar = None
+                logger.warning(f"Counter {','.join(trafik_if)} gagal dibaca: {e}")
+            try:
+                if masuk is None:
+                    baris = api.get_resource("/interface").call(
+                        "monitor-traffic", {"interface": ",".join(trafik_if), "once": ""}) or []
+                    masuk = sum(int(b.get("rx-bits-per-second", 0) or 0) for b in baris)
+                    keluar = sum(int(b.get("tx-bits-per-second", 0) or 0) for b in baris)
                 unduh, unggah = (keluar, masuk) if sisi == "pelanggan" else (masuk, keluar)
                 rx, tx = round(unduh / 1e6, 2), round(unggah / 1e6, 2)
             except Exception as e:
@@ -13023,13 +13192,25 @@ def _tren_optik(username: str, jam: int = 72) -> dict:
     with db("riwayat", polos=True) as conn:
         r = conn.execute("SELECT MIN(onu_rx_dbm), AVG(onu_rx_dbm), MAX(onu_rx_dbm), COUNT(*) FROM onu_history "
                          "WHERE pppoe_username=? AND ts>=? AND onu_rx_dbm IS NOT NULL", (username, batas)).fetchone()
-        u = conn.execute("SELECT AVG(MAX(rx_mbps, tx_mbps)), MAX(MAX(rx_mbps, tx_mbps)), AVG(rate_limit_mbps), COUNT(*) "
-                         "FROM usage_history WHERE username=? AND ts>=?",
+        u = conn.execute("SELECT AVG(COALESCE(MAX(rx_rata_mbps, tx_rata_mbps), MAX(rx_mbps, tx_mbps))), "
+                         "MAX(MAX(COALESCE(rx_mbps, 0), COALESCE(tx_mbps, 0), COALESCE(rx_rata_mbps, 0), "
+                         "COALESCE(tx_rata_mbps, 0))), AVG(rate_limit_mbps), COUNT(*) "
+                         "FROM usage_history WHERE username=? AND ts>=? AND (rx_mbps IS NOT NULL OR rx_rata_mbps IS NOT NULL)",
                          (username, (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds"))).fetchone()
+        try:
+            k = conn.execute("SELECT SUM(CASE WHEN jam >= ? THEN unduh_mb END), SUM(unduh_mb), SUM(unggah_mb) "
+                             "FROM usage_kuota WHERE username = ? AND jam >= ?",
+                             ((datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%dT%H:00"), username,
+                              (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:00"))).fetchone()
+        except sqlite3.OperationalError:
+            k = (None, None, None)                  # tabel kuota belum ada (belum pernah diukur)
     return {"onu_rx_min": r[0], "onu_rx_rata": round(r[1], 1) if r[1] is not None else None, "onu_rx_maks": r[2],
             "sampel_optik": r[3], "pakai_rata_mbps": round(u[0], 2) if u[0] is not None else None,
             "pakai_puncak_mbps": round(u[1], 2) if u[1] is not None else None,
-            "limit_mbps": u[2], "sampel_pakai": u[3]}
+            "limit_mbps": u[2], "sampel_pakai": u[3],
+            "kuota_24jam_gb": round(k[0] / 1000, 2) if k[0] is not None else None,
+            "kuota_30hari_gb": round(k[1] / 1000, 1) if k[1] is not None else None,
+            "kuota_unggah_30hari_gb": round(k[2] / 1000, 1) if k[2] is not None else None}
 
 
 def _kesimpulan(d: dict) -> list[dict]:
