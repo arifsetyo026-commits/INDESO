@@ -314,7 +314,7 @@ CONFIG = {
     "LINK_ALERT": "ya",
     "PPPOE_TURUN_MIN": 5,                    # PPPoE aktif turun minimal sekian (dan 30%) dalam 3 menit = alert
     "BW_JAM_PADAT": "19-23",                 # jam padat (jam akhir tidak termasuk)
-    "BW_WAN": "",                            # interface WAN ke ISP induk; kosong = UPSTREAM_WAN / default route
+    "BW_IF": "",                             # interface pengukuran bandwidth; kosong = jalur ke OLT (server PPPoE)
     "PUTUS_SENYAP_MALAM": "21-06",    # jam (mulai-selesai) listrik ONU mati tidak dikabarkan per pelanggan; kosong = mati
     "TIKET_PENGINGAT_JAM": 24,        # tiket belum selesai sekian jam -> pengingat ke grup Telegram (0 = mati)            # sekian pelanggan putus bersamaan = satu pesan gangguan massal
     "ALERT_OFFLINE_LANGSUNG": False,  # False = matikan peringatan 'ONU OFFLINE' langsung yang lama
@@ -3455,9 +3455,9 @@ _PENGATURAN = {
                         "pilihan": ["tidak", "ya"],
                         "bantuan": "tidak = diukur hanya saat halaman Internet Pusat dibuka (beban MikroTik paling "
                                    "ringan, tanpa peringatan Telegram internet penuh/putus). ya = diukur tiap 2 menit."},
-    "BW_PANTAU": {"label": "Catat pemakaian bandwidth WAN tiap 5 menit (laporan negosiasi bandwidth)", "tipe": "pilihan",
+    "BW_PANTAU": {"label": "Catat pemakaian bandwidth pelanggan tiap 5 menit (laporan negosiasi bandwidth)", "tipe": "pilihan",
                   "pilihan": ["ya", "tidak"], "owner": True,
-                  "bantuan": "Membaca counter byte interface WAN MikroTik pusat tiap 5 menit (sangat ringan). Hasilnya di "
+                  "bantuan": "Membaca counter byte interface jalur ke OLT MikroTik pusat tiap 5 menit (sangat ringan). Hasilnya di "
                              "Internet Pusat → Laporan bandwidth."},
     "LINK_ALERT": {"label": "Alert Telegram link port MikroTik turun-naik & PPPoE aktif turun mendadak", "tipe": "pilihan",
                    "pilihan": ["ya", "tidak"],
@@ -3468,9 +3468,10 @@ _PENGATURAN = {
     "BW_JAM_PADAT": {"label": "Jam padat untuk laporan bandwidth (mis. 19-23)", "tipe": "teks", "owner": True,
                      "pola": r"^\s*([01]?\d|2[0-3])\s*-\s*([01]?\d|2[0-3])\s*$", "contoh": "19-23",
                      "bantuan": "Jam mulai sampai jam selesai (jam selesai tidak termasuk). 19-23 = pukul 19:00–23:00."},
-    "BW_WAN": {"label": "Interface WAN ke ISP induk untuk laporan bandwidth (kosong = otomatis)", "tipe": "teks",
-               "owner": True, "pola": r"^[A-Za-z0-9_.<>\-, ]{0,120}$", "contoh": "ether1",
-               "bantuan": "Kosong = memakai interface WAN Internet Pusat / default route. Dua WAN: pisahkan dengan koma."},
+    "BW_IF": {"label": "Interface pengukuran bandwidth (kosong = otomatis: jalur ke OLT / server PPPoE)", "tipe": "teks",
+              "owner": True, "pola": r"^[A-Za-z0-9_.<>\-, ]{0,120}$", "contoh": "SFP OLT",
+              "bantuan": "Semua trafik pelanggan lewat jalur ke OLT, WAN mana pun yang dipakai (Metro atau MyRep). "
+                         "Kosong = interface tempat server PPPoE berjalan. Beberapa interface: pisahkan dengan koma."},
     "KOMISI_MULAI": {"label": "Komisi mitra dihitung mulai bulan (YYYY-MM, kosong = sejak data pertama)", "tipe": "teks",
                      "pola": r"^\s*(\d{4}-(0[1-9]|1[0-2]))?\s*$", "owner": True, "contoh": "2026-10",
                      "bantuan": "Bulan sebelumnya tidak ditampilkan dan tidak dihitung sebagai komisi belum dibayar."},

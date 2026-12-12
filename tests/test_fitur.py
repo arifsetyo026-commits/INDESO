@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import zipfile
 from datetime import datetime, timedelta
 
@@ -4973,18 +4974,20 @@ def test_paket_dibetulkan_tagihan_ikut(siap):
 
 
 def test_laporan_bandwidth_wan(siap):
-    """Laporan bandwidth negosiasi: counter WAN tiap 5 menit -> rata-rata Mbps per 5 menit; laporan bulan: rata & P95
-    jam padat, puncak + waktunya, kuota, per hari; ekspor Excel; owner saja. Counter mundur (restart) dilewati."""
+    """Laporan bandwidth negosiasi: counter jalur ke OLT tiap 5 menit -> rata-rata Mbps per 5 menit (tx router = unduh
+    pelanggan); laporan bulan: rata & P95 jam padat, puncak + waktunya, kuota, per hari; ekspor Excel; owner saja.
+    Counter mundur (restart) dilewati."""
     main, o, k, m = siap
     import indeso.bandwidth as bw
-    main.CONFIG.update(BW_WAN="ether1", BW_JAM_PADAT="19-23")
-    counter = {"rx": 0, "tx": 0}
+    main.CONFIG.update(BW_IF="SFP OLT", BW_JAM_PADAT="19-23")
+    counter = {"rx": 0, "tx": 0}                  # rx = unduh pelanggan, tx = unggah pelanggan
+    bw._deteksi.update(iface=[], pada=0.0)
 
     class Pool:
         def get_api(self):
             class Res:
-                def get(self, name=None):
-                    return [{"name": "ether1", "rx-byte": str(counter["rx"]), "tx-byte": str(counter["tx"])}] if name == "ether1" else []
+                def get(self, name=None, **kw):     # di jalur ke OLT, tx router = unduh pelanggan
+                    return [{"name": "SFP OLT", "rx-byte": str(counter["tx"]), "tx-byte": str(counter["rx"])}] if name == "SFP OLT" else []
 
             class Api:
                 def get_resource(self, path):
@@ -5028,26 +5031,22 @@ def test_laporan_bandwidth_wan(siap):
     # P95 nearest-rank: 20 sampel -> nilai ke-19 (spike tertinggi dibuang), bukan nilai maksimum
     assert bw._p95(list(range(1, 21))) == 19 and bw._p95([5]) == 5
     # interface WAN salah: status jelas, tidak ada baris tersimpan
-    main.CONFIG["BW_WAN"] = "ether9"
+    main.CONFIG["BW_IF"] = "ether9"
     assert bw.ukur_bw(hari + timedelta(days=1, minutes=6), mono + 600) is None
     assert o.get(f"/api/bandwidth?periode={per}").json()["status"] == {**bw._status, "ok": False}
     assert "ether9" in bw._status["pesan"]
-    # deteksi otomatis RouterOS 6: gateway hanya IP, interface dari gateway-status; hasilnya disimpan 1 jam
-    main.CONFIG.update(BW_WAN="", UPSTREAM_WAN="")
-    bw._deteksi.update(iface=None, pada=0.0)
-    baca_rute = []
+    # Otomatis: interface server PPPoE yang hidup (jalur pelanggan), WAN mana pun yang dipakai
+    main.CONFIG.update(BW_IF="", UPSTREAM_TRAFIK_IF="")
+    server = {"/interface/pppoe-server/server": [{"interface": "SFP OLT"}, {"interface": "VLAN220-METRO"},
+                                                 {"interface": "SFP OLT"}, {"interface": "ether9", "disabled": "true"}]}
 
-    class ApiRos6:
+    class ApiServer:
         def get_resource(self, path):
             class R:
                 def get(self_, **kw):
-                    baca_rute.append(path)
-                    return [{"dst-address": "0.0.0.0/0", "gateway": "100.64.0.1", "active": "true",
-                             "gateway-status": "100.64.0.1 reachable via  ether1"}]
+                    return [dict(x) for x in server.get(path, [])]
             return R()
-    assert bw._iface_wan(ApiRos6()) == ["ether1"]
-    n_baca = len(baca_rute)
-    assert bw._iface_wan(ApiRos6()) == ["ether1"] and len(baca_rute) == n_baca   # kedua: hasil tersimpan
+    assert bw._iface_ukur(ApiServer()) == ["SFP OLT", "VLAN220-METRO"]
     # Failover Metro/MyRep (RouterOS 7): WAN utama = default route aktif di tabel main, BUKAN route tabel via-myrep
     # yang selalu aktif; laporan bandwidth menjumlah semua WAN (aktif + cadangan, gateway IP dicocokkan ke subnet).
     data = {"/ip/route": [
@@ -5072,19 +5071,21 @@ def test_laporan_bandwidth_wan(siap):
 
 
 def test_bandwidth_dua_wan_dan_kuota_pelanggan(siap):
-    """Dua WAN (failover): laporan menjumlah keduanya dan mencatat porsi tiap WAN. Pemakaian pelanggan dari counter
+    """Pengukuran di jalur ke OLT: beberapa interface dijumlah dengan porsi tiap interface; interface WAN otomatis
+    dibaca dengan arah terbalik; sumber data campuran dalam sebulan ditandai. Pemakaian pelanggan dari counter
     interface PPPoE: rata-rata 5 menit yang sebenarnya (bukan sampel 1 detik) dan kuota GB; sesi yang tersambung ulang
     tidak menghasilkan angka palsu."""
     main, o, k, m = siap
     import indeso.bandwidth as bw
-    main.CONFIG.update(BW_WAN="WAN METRO SFP,WAN MYREP ETH4", BW_JAM_PADAT="19-23")
-    c = {"WAN METRO SFP": 0, "WAN MYREP ETH4": 0}
+    main.CONFIG.update(BW_IF="SFP OLT,VLAN220-METRO", BW_JAM_PADAT="19-23")
+    bw._deteksi.update(iface=["WAN METRO SFP"], pada=time.monotonic())      # WAN hasil deteksi (disimpan 1 jam)
+    c = {"SFP OLT": [0, 0], "VLAN220-METRO": [0, 0], "WAN METRO SFP": [0, 0]}   # [rx-byte, tx-byte] router
 
     class Pool:
         def get_api(self):
             class Res:
-                def get(self, name=None):
-                    return [{"name": name, "rx-byte": str(c[name]), "tx-byte": "0"}] if name in c else []
+                def get(self, name=None, **kw):
+                    return [{"name": name, "rx-byte": str(c[name][0]), "tx-byte": str(c[name][1])}] if name in c else []
 
             class Api:
                 def get_resource(self, path):
@@ -5098,17 +5099,26 @@ def test_bandwidth_dua_wan_dan_kuota_pelanggan(siap):
     per = datetime.now().strftime("%Y-%m")
     hari = datetime.now().replace(day=1, hour=20, minute=0, second=0, microsecond=0)
     assert bw.ukur_bw(hari, 1000.0) is None
-    # 5 menit lewat Metro 30 Mbps, lalu failover: 5 menit lewat MyRep 20 Mbps
-    c["WAN METRO SFP"] += 30 * 300 * 1_000_000 // 8
-    b1 = bw.ukur_bw(hari + timedelta(minutes=5), 1300.0)
-    c["WAN MYREP ETH4"] += 20 * 300 * 1_000_000 // 8
-    b2 = bw.ukur_bw(hari + timedelta(minutes=10), 1600.0)
-    assert b1["unduh_mbps"] == 30.0 and b2["unduh_mbps"] == 20.0
+    # unduh pelanggan = tx router: 30 Mbps lewat SFP OLT, 20 Mbps lewat VLAN220; unggah (rx) 5 Mbps tidak tertukar
+    c["SFP OLT"][1] += 30 * 300 * 1_000_000 // 8
+    c["SFP OLT"][0] += 5 * 300 * 1_000_000 // 8
+    c["VLAN220-METRO"][1] += 20 * 300 * 1_000_000 // 8
+    b = bw.ukur_bw(hari + timedelta(minutes=5), 1300.0)
+    assert b["unduh_mbps"] == 50.0 and b["unggah_mbps"] == 5.0 and b["iface"] == "SFP OLT,VLAN220-METRO"
     lap = o.get(f"/api/bandwidth?periode={per}").json()
     w = {x["iface"]: x for x in lap["per_wan"]}
-    assert w["WAN METRO SFP"]["kuota_unduh_gb"] == 1.1 and w["WAN MYREP ETH4"]["kuota_unduh_gb"] == 0.8
-    assert w["WAN METRO SFP"]["porsi_persen"] == 60 and lap["ringkas"]["kuota_unduh_gb"] == 1.9
+    assert w["SFP OLT"]["kuota_unduh_gb"] == 1.1 and w["VLAN220-METRO"]["kuota_unduh_gb"] == 0.8
+    assert w["SFP OLT"]["porsi_persen"] == 60 and lap["ringkas"]["kuota_unduh_gb"] == 1.9
+    assert "jalur ke OLT" not in lap["wan"] and lap["sumber"][0]["iface"] == "SFP OLT,VLAN220-METRO"
     assert o.get(f"/api/bandwidth/ekspor?periode={per}").status_code == 200
+    # Interface WAN dibaca dengan arah WAN (rx = unduh); bulan berisi dua sumber -> dua baris sumber
+    main.CONFIG["BW_IF"] = "WAN METRO SFP"
+    bw._terakhir.clear()
+    assert bw.ukur_bw(hari + timedelta(minutes=10), 1600.0) is None
+    c["WAN METRO SFP"][0] += 40 * 300 * 1_000_000 // 8
+    assert bw.ukur_bw(hari + timedelta(minutes=15), 1900.0)["unduh_mbps"] == 40.0
+    assert [x["iface"] for x in o.get(f"/api/bandwidth?periode={per}").json()["sumber"]] == \
+        ["SFP OLT,VLAN220-METRO", "WAN METRO SFP"]
 
     # Pelanggan: counter <pppoe-NAMA>; tx router = unduh pelanggan
     main._ctr_pppoe.clear()
