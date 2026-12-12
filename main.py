@@ -12819,15 +12819,49 @@ def _rute_utama(r: dict) -> bool:
 
 
 def _deteksi_wan(api) -> tuple[Optional[str], Optional[str]]:
-    """(interface WAN, IP gateway ISP) dari default route yang aktif di tabel utama."""
+    """(interface WAN, IP gateway ISP) dari default route yang aktif di tabel utama.
+
+    Route nonaktif (disabled) bisa datang TANPA kolom "active", jadi tidak boleh dianggap aktif. Kejadian 10–12 Des:
+    route lama "FAILOVER utama Linkbit" (disabled, gateway 9.9.9.9) terbaca sebagai WAN, laporan bandwidth mengukur
+    port Linkbit yang mati -> 2 hari tercatat 0 Mbps. Bila MikroTik sama sekali tidak mengirim kolom "active",
+    dipakai route hidup dengan distance terkecil (dynamic didahulukan)."""
     try:
         rute = api.get_resource("/ip/route").get()
     except Exception:
         return None, None
+    ya = lambda v: str(v).lower() in ("true", "yes")
+    calon = [r for r in rute if r.get("dst-address") == "0.0.0.0/0" and _rute_utama(r) and not ya(r.get("disabled"))
+             and not ya(r.get("inactive")) and not ya(r.get("blackhole"))]
+    if any("active" in r for r in rute):
+        calon = [r for r in calon if ya(r.get("active"))]
+    else:
+        def jarak(r):
+            try:
+                return int(r.get("distance") or 1)
+            except ValueError:
+                return 255
+        calon.sort(key=lambda r: (jarak(r), not ya(r.get("dynamic"))))
+    for r in calon:
+        gw = str(r.get("gateway") or "")
+        iface, ip = None, None
+        m = re.match(r"^(\d+\.\d+\.\d+\.\d+)(?:%(.+))?$", gw)
+        if m:
+            ip, iface = m.group(1), m.group(2)
+        elif gw:
+            iface = gw                                     # mis. pppoe-out1
+        ig = str(r.get("immediate-gw") or "")
+        if "%" in ig:
+            iface = iface or ig.split("%", 1)[1]
+            ip = ip or ig.split("%", 1)[0]
+        return iface, ip
+    return None, None
     for r in rute:
-        if r.get("dst-address") != "0.0.0.0/0" or str(r.get("active", "true")).lower() not in ("true", "yes"):
+        # Route nonaktif (disabled) di RouterOS 7 bisa datang TANPA kolom "active": jangan dianggap aktif. Kejadian
+        # 10–12 Des: route lama "FAILOVER utama Linkbit" (disabled, gateway 9.9.9.9) terbaca sebagai WAN, laporan
+        # bandwidth mengukur port Linkbit yang mati -> 2 hari tercatat 0 Mbps.
+        if r.get("dst-address") != "0.0.0.0/0" or str(r.get("active", "false")).lower() not in ("true", "yes"):
             continue
-        if not _rute_utama(r):
+        if str(r.get("disabled", "false")).lower() in ("true", "yes") or not _rute_utama(r):
             continue
         gw = str(r.get("gateway") or "")
         iface, ip = None, None
