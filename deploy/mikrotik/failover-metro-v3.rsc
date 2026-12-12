@@ -6,6 +6,9 @@
 #     log "FAILOVER DITAHAN". Sedang di MyRep lalu MyRep mati 2 putaran sementara Metro masih membalas
 #     sebagian -> kembali ke Metro. Bila perintah cek error, dianggap MyRep sehat (tidak pernah menghalangi failover).
 #  C. Peredam bolak-balik: pindah ke-3 dalam 30 menit -> syarat kembali naik dari 60 detik ke 5 menit sehat.
+#  E. (13 Des) "kembali halus" sungguh aktif: di RouterOS 7.8 `find ... disabled=no` tidak pernah cocok (mangle
+#     dianggap tidak ada), diganti `find where ... !disabled`. Saat kembali ke Metro, koneksi MILIK ROUTER yang masih
+#     beralamat MyRep (mis. WireGuard ke VPS) dihapus agar tidak tersangkut; koneksi pelanggan tetap dibiarkan selesai.
 #  D. foPutaran: bertambah tiap putaran selesai; diawasi INDESO (alert Telegram bila script macet 3 menit).
 # Prasyarat: v2.2 terpasang (tabel via-myrep, route & mangle KEMBALI-HALUS). Mode (comment amati/aktif),
 # scheduler, rute CEK-METRO, dan netwatch tidak diubah.
@@ -149,6 +152,10 @@
     \n          :set foSapu false\
     \n          :log warning (\"KEMBALI-KE-METRO: MyRep tidak membalas, Metro masih membalas \" . \$total . \"/9\")\
     \n          :do {/ip firewall connection remove [find where connection-mark=\"lewat-myrep\"]} on-error={:log warning \"KEMBALI-KE-METRO: sebagian koneksi MyRep gagal dihapus\"}\
+    \n          :do {\
+    \n            :local am [/ip dhcp-client get [find interface=\"WAN MYREP ETH4\"] address]\
+    \n            :if ([:len \$am] > 0) do={/ip firewall connection remove [find where src-address~(\"^\" . [:pick \$am 0 [:find \$am \"/\"]] . \":\")]}\
+    \n          } on-error={:log warning \"KEMBALI-KE-METRO: koneksi router lewat MyRep gagal dihapus\"}\
     \n        } else={\
     \n          :log warning (\"AMATI: akan KEMBALI-KE-METRO: MyRep tidak membalas, Metro masih membalas \" . \$total . \"/9\")\
     \n        }\
@@ -158,8 +165,12 @@
     \n      :set foJalur \"metro\"\
     \n      :if (\$mode = \"aktif\") do={\
     \n        /ip route set \$cad distance=4\
-    \n        :if ([:len [/ip firewall mangle find comment=\"KEMBALI-HALUS arahkan\" disabled=no]] > 0) do={\
+    \n        :if ([:len [/ip firewall mangle find where comment=\"KEMBALI-HALUS arahkan\" !disabled]] > 0) do={\
     \n          :set foSapu true\
+    \n          :do {\
+    \n            :local am [/ip dhcp-client get [find interface=\"WAN MYREP ETH4\"] address]\
+    \n            :if ([:len \$am] > 0) do={/ip firewall connection remove [find where src-address~(\"^\" . [:pick \$am 0 [:find \$am \"/\"]] . \":\")]}\
+    \n          } on-error={:log warning \"KEMBALI-KE-METRO: koneksi router lewat MyRep gagal dihapus\"}\
     \n          :log warning (\"KEMBALI-KE-METRO: Metro sehat \" . (\$batas * 10) . \" detik, koneksi MyRep dibiarkan selesai\")\
     \n        } else={\
     \n          :log warning (\"KEMBALI-KE-METRO: Metro sehat \" . (\$batas * 10) . \" detik (mangle KEMBALI-HALUS tidak ada: koneksi MyRep dihapus)\")\
