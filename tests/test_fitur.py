@@ -5050,6 +5050,8 @@ def test_laporan_bandwidth_wan(siap):
     # Failover Metro/MyRep (RouterOS 7): WAN utama = default route aktif di tabel main, BUKAN route tabel via-myrep
     # yang selalu aktif; laporan bandwidth menjumlah semua WAN (aktif + cadangan, gateway IP dicocokkan ke subnet).
     data = {"/ip/route": [
+                {"dst-address": "0.0.0.0/0", "gateway": "9.9.9.9", "disabled": "true", "distance": "1",
+                 "comment": "FAILOVER utama Linkbit"},                       # route lama nonaktif, tanpa kolom active
                 {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1%WAN MYREP ETH4", "active": "true",
                  "routing-table": "via-myrep"},
                 {"dst-address": "0.0.0.0/0", "gateway": "192.168.18.1", "active": "false", "routing-table": "main"},
@@ -5067,6 +5069,13 @@ def test_laporan_bandwidth_wan(siap):
                     return [dict(x) for x in data.get(path, [])]
             return R()
     assert main._deteksi_wan(Api7()) == ("WAN METRO SFP", "172.16.36.1")
+    # MikroTik yang tidak mengirim kolom "active" sama sekali: route hidup dengan distance terkecil (bukan yang disabled)
+    simpan = data["/ip/route"]
+    data["/ip/route"] = [{k: v for k, v in r.items() if k != "active"} for r in simpan]
+    data["/ip/route"][3].update(distance="3", dynamic="true")
+    data["/ip/route"][2].update(distance="4")
+    assert main._deteksi_wan(Api7()) == ("WAN METRO SFP", "172.16.36.1")
+    data["/ip/route"] = simpan
     assert main._semua_wan(Api7()) == ["WAN METRO SFP", "WAN MYREP ETH4"]
 
 
