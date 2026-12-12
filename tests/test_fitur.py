@@ -6010,3 +6010,49 @@ def test_portal_spanduk_gangguan_dan_pengumuman(app):
     o.post("/api/setup", json={"username": "owner", "password": "rahasia123"})
     assert o.put("/api/pengaturan", json={"nilai": {"PORTAL_PENGUMUMAN_SAMPAI": "14-12-2026"}}).status_code == 400
     assert o.put("/api/pengaturan", json={"nilai": {"PORTAL_PENGUMUMAN_SAMPAI": "2026-12-14 03:00"}}).status_code == 200
+
+
+def test_portal_ganti_nama_login(siap):
+    """Pelanggan mengganti nama login dari portal: wajib password, unik terhadap akun portal lain DAN akun staf,
+    sesi yang sedang dipakai tidak putus, dan ID pelanggan tetap bisa dipakai masuk."""
+    from fastapi.testclient import TestClient
+    main, o, k, m = siap
+    o.put("/api/data-pelanggan/budi", json={"nama": "Budi", "paket_id": 1, "status": "aktif", "atur_secret": False,
+                                            "no_hp": "081234567890", "lokasi": 1})
+    o.put("/api/data-pelanggan/ani", json={"nama": "Ani", "paket_id": 1, "status": "aktif", "atur_secret": False,
+                                           "no_hp": "085700001111", "lokasi": 1})
+    p, q = TestClient(main.app), TestClient(main.app)
+    p.post("/api/portal/daftar", json={"no_hp": "081234567890", "login": "budisaja", "password": "rahasia123"})
+    q.post("/api/portal/daftar", json={"no_hp": "085700001111", "login": "anisaja", "password": "rahasia123"})
+    for a in ("budisaja", "anisaja"):
+        o.post(f"/api/portal-akun/{a}/status", json={"status": "aktif"})
+    assert p.post("/api/login", json={"username": "budisaja", "password": "rahasia123"}).status_code == 200
+    q.post("/api/login", json={"username": "anisaja", "password": "rahasia123"})
+    idp = p.get("/api/portal/saya").json()["id_pelanggan"]
+    assert idp and idp.startswith(main._AWALAN_ID)
+    ganti = lambda login, pw="rahasia123", c=p: c.post("/api/portal/nama-login", json={"login": login, "password": pw})
+    assert ganti("budi.rt03", pw="salah1234").status_code == 400            # password salah
+    assert ganti("x").status_code == 400 and ganti("budi rt").status_code == 400
+    assert ganti(idp).status_code == 400                                      # bentuk ID dicadangkan
+    assert ganti("ANISAJA").status_code == 409                                # dipakai pelanggan lain (tanpa beda huruf)
+    assert ganti("owner").status_code == 409 and ganti("OWNER").status_code == 409   # nama akun staf
+    r = ganti("budi.rt03")
+    assert r.status_code == 200 and r.json()["login"] == "budi.rt03"
+    d = p.get("/api/portal/saya")                                             # sesi lama tetap berlaku
+    assert d.status_code == 200 and d.json()["login"] == "budi.rt03"
+    for nama in ("budi.rt03", idp, idp.replace("-", " ")):                    # nama baru & ID pelanggan sama-sama bisa
+        c = TestClient(main.app)
+        assert c.post("/api/login", json={"username": nama, "password": "rahasia123"}).json()["arah"] == "/portal", nama
+        assert c.get("/api/portal/saya").json()["username"] == "budi"
+    assert TestClient(main.app).post("/api/login", json={"username": "budisaja", "password": "rahasia123"}).status_code == 401
+    assert ganti("anisaja", c=q).status_code == 400                          # sama dengan yang sekarang
+    # nama lama bebas lagi; staf tidak bisa membuat akun dengan nama login pelanggan; daftar baru tidak bisa memakai nama staf
+    assert o.post("/api/akun", json={"username": "budi.rt03", "password": "rahasia123", "peran": "admin"}).status_code == 409
+    o.put("/api/data-pelanggan/cici", json={"nama": "Cici", "paket_id": 1, "status": "aktif", "atur_secret": False,
+                                            "no_hp": "087800002222", "lokasi": 1})
+    assert TestClient(main.app).post("/api/portal/daftar", json={"no_hp": "087800002222", "login": "Owner",
+                                                                  "password": "rahasia123"}).status_code == 409
+    # batas 3 kali sehari
+    assert ganti("budi.b").status_code == 200 and ganti("budi.c").status_code == 200
+    assert ganti("budi.d").status_code == 429
+    assert any("nama login diganti" in (x["detail"] or "") for x in o.get("/api/aktivitas").json().get("aktivitas", []))
