@@ -9,11 +9,20 @@
 #  D. foPutaran: bertambah tiap putaran selesai; diawasi INDESO (alert Telegram bila script macet 3 menit).
 # Prasyarat: v2.2 terpasang (tabel via-myrep, route & mangle KEMBALI-HALUS). Mode (comment amati/aktif),
 # scheduler, rute CEK-METRO, dan netwatch tidak diubah.
-# Cek dulu (harus mencetak angka 1..3, bukan error):  :put [/ping 198.41.0.4 count=3 interval=200ms routing-table=via-myrep]
+# Cek MyRep memakai 2 rute /32 "CEK-MYREP" (192.5.5.241 dan 202.12.27.33 lewat 192.168.18.1%WAN MYREP ETH4) +
+# rute blackhole "CEK-MYREP-JAGA" (distance 250) agar ping TIDAK bocor lewat Metro saat ETH4 putus.
+# (RouterOS 7.8: /ping belum punya parameter routing-table, jadi tabel via-myrep tidak bisa dipakai untuk ping.)
+# Rute dibuat oleh file ini bila belum ada (aman di-import ulang). Rute CEK-MYREP tidak ada -> MyRep dianggap sehat.
+# Cek dulu (harus mencetak angka 1..3, bukan error):  :put [/ping 192.5.5.241 count=3 interval=200ms]
 # Pasang (Safe Mode): dari VPS  scp /opt/indeso/deploy/mikrotik/failover-metro-v3.rsc INDESO@10.99.0.2:
 #                     di MikroTik /import file-name=failover-metro-v3.rsc
 # Sesudahnya foPutaran harus naik:  /system script environment print where name~"^fo"
 # Batalkan: /import file-name=failover-metro-v2.2-isi.rsc (hanya isi script v2.2)
+# Hapus rute (saat batal):  /ip route remove [find comment~"^CEK-MYREP"]
+:foreach t in={"192.5.5.241";"202.12.27.33"} do={
+  :if ([:len [/ip route find dst-address=($t . "/32") comment="CEK-MYREP"]] = 0) do={/ip route add dst-address=($t . "/32") gateway="192.168.18.1%WAN MYREP ETH4" distance=1 comment="CEK-MYREP"}
+  :if ([:len [/ip route find dst-address=($t . "/32") comment="CEK-MYREP-JAGA"]] = 0) do={/ip route add dst-address=($t . "/32") blackhole distance=250 comment="CEK-MYREP-JAGA"}
+}
 /system script set [find name="failover-metro"] source="\
     \n# INDESO failover Metro v3. Mode = comment script ini: amati | aktif\
     \n:global foJalur\
@@ -85,11 +94,13 @@
     \n    :if (\$foPindahN >= 3) do={:set batas 30}\
     \n    :if ((\$foJalur = \"metro\") && (\$foGagal >= 2)) do={\
     \n      :local myrep 1\
-    \n      :do {\
-    \n        :local n 0\
-    \n        :foreach t in={\"198.41.0.4\";\"199.7.83.42\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms routing-table=via-myrep])}\
-    \n        :set myrep \$n\
-    \n      } on-error={:set myrep 1}\
+    \n      :if ([:len [/ip route find comment=\"CEK-MYREP\"]] = 2) do={\
+    \n        :do {\
+    \n          :local n 0\
+    \n          :foreach t in={\"192.5.5.241\";\"202.12.27.33\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms])}\
+    \n          :set myrep \$n\
+    \n        } on-error={:set myrep 1}\
+    \n      }\
     \n      :if (\$myrep = 0) do={\
     \n        :if (\$foTahan != true) do={:log warning (\"FAILOVER DITAHAN: Metro gagal \" . \$hidup . \"/3 \" . \$total . \"/9, tapi MyRep juga tidak membalas\")}\
     \n        :set foTahan true\
@@ -120,11 +131,13 @@
     \n    }\
     \n    :if ((\$foJalur = \"myrep\") && (!\$baruPindah) && (\$foSehat < \$batas) && (\$total > 0)) do={\
     \n      :local myrep 1\
-    \n      :do {\
-    \n        :local n 0\
-    \n        :foreach t in={\"198.41.0.4\";\"199.7.83.42\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms routing-table=via-myrep])}\
-    \n        :set myrep \$n\
-    \n      } on-error={:set myrep 1}\
+    \n      :if ([:len [/ip route find comment=\"CEK-MYREP\"]] = 2) do={\
+    \n        :do {\
+    \n          :local n 0\
+    \n          :foreach t in={\"192.5.5.241\";\"202.12.27.33\"} do={:set n (\$n + [/ping \$t count=2 interval=200ms])}\
+    \n          :set myrep \$n\
+    \n        } on-error={:set myrep 1}\
+    \n      }\
     \n      :if (\$myrep = 0) do={:set foMyrepGagal (\$foMyrepGagal + 1)} else={:set foMyrepGagal 0}\
     \n      :if (\$foMyrepGagal >= 2) do={\
     \n        :set foJalur \"metro\"\
