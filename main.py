@@ -42,6 +42,7 @@ import math
 import logging
 import os
 import secrets
+import shutil
 import sys
 import re
 import sqlite3
@@ -233,6 +234,15 @@ CONFIG = {
     "BACKUP_KIRIM_TELEGRAM": True,      # kirim berkas backup ke Telegram (ke tujuan laporan owner bila diisi)
     "BACKUP_NOTA_TELEGRAM": True,       # backup mingguan ikut mengirim nota baru (ZIP)
     "BACKUP_NOTA_MAKS_MB": 45,          # batas per ZIP (batas Telegram 50 MB per berkas)
+    # Backup config MikroTik: "/export terse" lewat SSH dengan kunci (user baca-saja, lihat docs/backup.md).
+    # Tanpa berkas kunci -> dilewati diam-diam.
+    "BACKUP_MIKROTIK_USER": _env("BACKUP_MIKROTIK_USER", "indeso-backup"),
+    "BACKUP_MIKROTIK_SSH_PORT": int(_env("BACKUP_MIKROTIK_SSH_PORT", "22")),
+    "BACKUP_MIKROTIK_SIMPAN": 30,       # export MikroTik yang disimpan di VPS
+    # Backup GenieACS (MongoDB di VPS yang sama) memakai mongodump. Penuh: hanya di VPS. Pengaturan
+    # (presets/provisions/virtual parameters): ikut dikirim mingguan ke Telegram.
+    "BACKUP_ACS_MONGO": _env("BACKUP_ACS_MONGO", "mongodb://127.0.0.1:27017/genieacs"),
+    "BACKUP_ACS_SIMPAN": 7,             # dump GenieACS penuh yang disimpan di VPS (0 = tidak dibackup)
     "NAMA_USAHA": _env("NAMA_USAHA", "Internet Desa"),   # dipakai di kwitansi & pesan WA
     # Pesan WA ke pelanggan (bisa diubah di Pengaturan). Penanda {..} diisi otomatis.
     "INFO_BAYAR": "Pembayaran dapat dilakukan langsung ke admin atau lewat QRIS.",
@@ -11286,6 +11296,135 @@ def _backup_riwayat(folder: str, sekarang: datetime) -> Optional[dict]:
     return {"berkas": tujuan, "ukuran_kb": round(os.path.getsize(tujuan) / 1024, 1), "integritas": cek}
 
 
+def _buang_lama(folder: str, pola: str, simpan: int, kecuali: str) -> None:
+    for f in sorted(f for f in os.listdir(folder) if re.fullmatch(pola, f))[:-simpan]:
+        if os.path.join(folder, f) != kecuali:
+            os.remove(os.path.join(folder, f))
+
+
+# Baris export yang berisi rahasia. RouterOS 7 menyembunyikannya tanpa "show-sensitive", jadi seharusnya
+# tidak pernah muncul; bila muncul (versi/izin lain), berkas hanya disimpan di VPS dan tidak dikirim ke luar.
+_POLA_RAHASIA_EXPORT = re.compile(r"(?i)\b(password|private-key|secret|passphrase|authentication-key|wpa2?-pre-shared-key)=")
+
+
+def _kunci_backup_mikrotik() -> str:
+    return os.path.join(_env("INDESO_DATA_DIR", BASE_DIR), ".ssh", "mikrotik-backup")
+
+
+def _backup_mikrotik(folder: str, sekarang: datetime) -> Optional[dict]:
+    """Export config MikroTik ("/export terse", tanpa rahasia) lewat SSH kunci ke user baca-saja. Dilewati bila kunci
+    belum disiapkan. "berubah" = isi berbeda dari export sebelumnya (baris jam/tanggal di atas diabaikan)."""
+    kunci = _kunci_backup_mikrotik()
+    if not os.path.isfile(kunci):
+        return None
+    tujuan = os.path.join(folder, f"mikrotik-{sekarang.strftime('%Y-%m-%d')}.rsc")
+    perintah = ["ssh", "-i", kunci, "-p", str(CONFIG["BACKUP_MIKROTIK_SSH_PORT"]),
+                "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=15",
+                "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={kunci}.known_hosts",
+                "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
+                f"{CONFIG['BACKUP_MIKROTIK_USER']}@{CONFIG['MIKROTIK_HOST']}", "/export terse"]
+    try:
+        r = subprocess.run(perintah, capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"berkas": tujuan, "galat": f"SSH ke MikroTik gagal: {e}"}
+    isi = r.stdout.replace("\r\n", "\n")
+    if r.returncode != 0 or "\n/" not in isi:
+        alasan = (r.stderr or isi).strip().splitlines()[-1:] or ["tanpa keterangan"]
+        return {"berkas": tujuan, "galat": f"export MikroTik gagal (kode {r.returncode}): {_samarkan(alasan[0])[:200]}"}
+    badan = lambda t: "\n".join(b for b in t.splitlines() if not re.match(r"^# \S+ \S+ by RouterOS", b)).strip()
+    lama = sorted(f for f in os.listdir(folder) if re.fullmatch(r"mikrotik-\d{4}-\d{2}-\d{2}\.rsc", f)
+                  and os.path.join(folder, f) != tujuan)
+    sebelumnya = None
+    if lama:
+        with open(os.path.join(folder, lama[-1]), encoding="utf-8", errors="replace") as f:
+            sebelumnya = badan(f.read())
+    with open(os.open(tujuan, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(isi)
+    _buang_lama(folder, r"mikrotik-\d{4}-\d{2}-\d{2}\.rsc", int(CONFIG["BACKUP_MIKROTIK_SIMPAN"]), tujuan)
+    return {"berkas": tujuan, "ukuran_kb": round(os.path.getsize(tujuan) / 1024, 1), "baris": isi.count("\n"),
+            "berubah": sebelumnya is not None and sebelumnya != badan(isi),
+            "ada_rahasia": bool(_POLA_RAHASIA_EXPORT.search(isi))}
+
+
+def _backup_acs(folder: str, sekarang: datetime) -> Optional[dict]:
+    """Dump MongoDB GenieACS dengan mongodump (hanya bila GenieACS diatur dan mongodump ada di VPS ini).
+    acs-*.archive.gz = penuh tanpa koleksi cache (berisi parameter ONU termasuk password WiFi: hanya di VPS).
+    acs-pengaturan-*.archive.gz = presets, provisions, virtual parameters (tanpa data pelanggan: boleh dikirim)."""
+    simpan = int(CONFIG.get("BACKUP_ACS_SIMPAN", 7))
+    uri = CONFIG.get("BACKUP_ACS_MONGO") or ""
+    if simpan <= 0 or not uri or not CONFIG.get("GENIEACS_URL"):
+        return None
+    tgl = sekarang.strftime("%Y-%m-%d")
+    if not shutil.which("mongodump"):
+        return {"berkas": "", "galat": "mongodump tidak ditemukan (paket mongodb-database-tools)"}
+    db_acs = uri.rsplit("/", 1)[-1].split("?")[0] or "genieacs"
+    hasil = {}
+    for jenis, nama, tambahan in (
+            ("penuh", f"acs-{tgl}.archive.gz", ["--excludeCollection=cache"]),
+            ("pengaturan", f"acs-pengaturan-{tgl}.archive.gz",
+             [f"--nsInclude={db_acs}.{k}" for k in ("presets", "provisions", "virtualParameters")])):
+        tujuan = os.path.join(folder, nama)
+        try:
+            r = subprocess.run(["mongodump", f"--uri={uri}", f"--archive={tujuan}", "--gzip", "--quiet", *tambahan],
+                               capture_output=True, text=True, timeout=300)
+            ok = r.returncode == 0 and os.path.isfile(tujuan) and os.path.getsize(tujuan) > 0
+            galat = None if ok else ((r.stderr or "").strip().splitlines()[-1:] or ["tanpa keterangan"])[0][:200]
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, galat = False, str(e)
+        if not ok:
+            return {"berkas": tujuan, "galat": f"mongodump {jenis} gagal: {galat}"}
+        os.chmod(tujuan, 0o600)
+        hasil[jenis] = tujuan
+    _buang_lama(folder, r"acs-\d{4}-\d{2}-\d{2}\.archive\.gz", simpan, hasil["penuh"])
+    _buang_lama(folder, r"acs-pengaturan-\d{4}-\d{2}-\d{2}\.archive\.gz", simpan, hasil["pengaturan"])
+    return {"berkas": hasil["penuh"], "pengaturan": hasil["pengaturan"],
+            "ukuran_kb": round(os.path.getsize(hasil["penuh"]) / 1024, 1)}
+
+
+def backup_perangkat(sekarang=None) -> dict:
+    """Backup config MikroTik & GenieACS ke folder backup. Gagal di sini tidak pernah menggagalkan backup database.
+    Berjalan di loop pemantauan, jadi batas waktunya pendek (SSH 90 detik, mongodump 2x300 detik; normalnya beberapa
+    detik): perangkat yang tidak menjawab tidak menahan pemantauan lebih lama dari pemeriksaan /healthz (10 menit)."""
+    sekarang = sekarang or datetime.now()
+    folder = _folder_backup()
+    hasil = {}
+    for nama, fungsi in (("mikrotik", _backup_mikrotik), ("acs", _backup_acs)):
+        try:
+            hasil[nama] = fungsi(folder, sekarang)
+        except Exception as e:                       # jangan sampai backup lain ikut gagal
+            logger.error(f"Backup {nama} gagal: {e}")
+            hasil[nama] = {"berkas": "", "galat": str(e)}
+    return hasil
+
+
+def _kirim_backup_perangkat(info: dict, mingguan: bool, senyap: bool) -> list[str]:
+    """Kirim export MikroTik (bila berubah atau mingguan) dan pengaturan ACS (mingguan) ke tujuan owner.
+    Mengembalikan daftar peringatan untuk dilaporkan."""
+    peringatan = []
+    mt, acs = info.get("mikrotik"), info.get("acs")
+    for nama, x in (("config MikroTik", mt), ("GenieACS", acs)):
+        if x and x.get("galat"):
+            peringatan.append(f"Backup {nama} gagal: {x['galat']}")
+    kirim = []
+    if mt and not mt.get("galat"):
+        if mt.get("ada_rahasia"):
+            peringatan.append("Export MikroTik memuat baris rahasia (password/kunci): hanya disimpan di VPS, "
+                              "tidak dikirim. Periksa izin user backup (tanpa 'sensitive').")
+        elif mingguan or mt.get("berubah"):
+            ket = "berubah sejak backup sebelumnya" if mt.get("berubah") else "mingguan"
+            kirim.append((mt["berkas"], f"🛠 Config MikroTik {os.path.basename(mt['berkas'])[9:19]} ({ket}, "
+                                        f"{mt['ukuran_kb']} KB, tanpa password)"))
+    if acs and not acs.get("galat") and mingguan:
+        kirim.append((acs["pengaturan"], "📡 Pengaturan GenieACS (presets, provisions, virtual parameters)"))
+    for path, caption in kirim:
+        try:
+            if not all(kirim_dokumen_telegram(path, caption, cid, senyap=senyap) for cid in _tujuan_backup()):
+                peringatan.append(f"{os.path.basename(path)} tersimpan di VPS, tapi gagal dikirim ke Telegram.")
+        except RuntimeError as e:
+            peringatan.append(f"{os.path.basename(path)} gagal dikirim ke Telegram: {e}")
+    return peringatan
+
+
 def kirim_dokumen_telegram(path: str, caption: str, chat_id: Optional[str] = None, senyap: bool = False) -> bool:
     url = f"https://api.telegram.org/bot{CONFIG['TELEGRAM_BOT_TOKEN']}/sendDocument"
     data = {"chat_id": chat_id or CONFIG["TELEGRAM_CHAT_ID"], "caption": caption}
@@ -11507,7 +11646,14 @@ def proses_backup_harian(sekarang=None) -> None:
             except Exception as e:
                 logger.error(f"Backup nota gagal: {e}")
                 send_telegram_message(f"⚠️ Backup nota gagal: {_esc(str(e))}")
-    logger.warning(f"Backup database selesai: {info}")
+    perangkat = backup_perangkat(sekarang)
+    if CONFIG["BACKUP_KIRIM_TELEGRAM"]:
+        peringatan = _kirim_backup_perangkat(perangkat, mingguan, senyap=not mingguan)
+    else:
+        peringatan = [f"Backup {n} gagal: {x['galat']}" for n, x in perangkat.items() if x and x.get("galat")]
+    if peringatan:
+        send_telegram_message("⚠️ <b>Backup perangkat</b>\n" + "\n".join(f"• {_esc(t)}" for t in peringatan))
+    logger.warning(f"Backup database selesai: {info} | perangkat: {perangkat}")
 
 
 @app.get("/healthz")
@@ -11530,6 +11676,7 @@ def backup_sekarang(request: Request, kirim: bool = False):
         info = buat_backup()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Backup gagal: {e}")
+    info["perangkat"] = backup_perangkat()
     catat_aktivitas(_oleh(request), "backup", os.path.basename(info["berkas"]))
     if kirim:
         j = info["jumlah"]
@@ -11542,6 +11689,7 @@ def backup_sekarang(request: Request, kirim: bool = False):
         except RuntimeError as e:
             info["terkirim_telegram"] = False
             info["galat_telegram"] = str(e)
+        info["peringatan_perangkat"] = _kirim_backup_perangkat(info["perangkat"], mingguan=True, senyap=False)
     return info
   
 @app.post("/api/test-telegram")

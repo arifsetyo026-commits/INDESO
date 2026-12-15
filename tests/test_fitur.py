@@ -11,6 +11,7 @@ asli di billing.db / isp_history.db tidak tersentuh.
 import importlib
 import io
 import os
+import subprocess
 import re
 import sqlite3
 import sys
@@ -6056,3 +6057,81 @@ def test_portal_ganti_nama_login(siap):
     assert ganti("budi.b").status_code == 200 and ganti("budi.c").status_code == 200
     assert ganti("budi.d").status_code == 429
     assert any("username diganti" in (x["detail"] or "") for x in o.get("/api/aktivitas").json().get("aktivitas", []))
+
+
+def test_backup_config_mikrotik_dan_genieacs(siap, monkeypatch):
+    """Export MikroTik lewat SSH kunci (tanpa rahasia) & dump GenieACS ikut backup harian: dilewati bila belum
+    disiapkan, dikirim saat berubah/mingguan, gagal tidak menggagalkan backup database, export berahasia tidak dikirim."""
+    main, o, k, m = siap
+    main.CONFIG["TELEGRAM_OWNER_CHAT_ID"] = "222222"
+    folder = main._folder_backup()
+    panggil = []
+    keadaan = {"export": "# dec/13/2026 02:00:00 by RouterOS 7.8\n# software id = X\n/interface list\nadd name=WAN\n",
+               "ssh_kode": 0, "mongo_kode": 0}
+
+    def palsu(cmd, capture_output=True, text=True, timeout=None):
+        panggil.append(cmd)
+        if cmd[0] == "ssh":
+            return subprocess.CompletedProcess(cmd, keadaan["ssh_kode"], keadaan["export"], "Permission denied (publickey)")
+        tujuan = next(a.split("=", 1)[1] for a in cmd if a.startswith("--archive="))
+        if keadaan["mongo_kode"] == 0:
+            open(tujuan, "wb").write(b"\x1f\x8bdump")
+        return subprocess.CompletedProcess(cmd, keadaan["mongo_kode"], "", "connection refused")
+    monkeypatch.setattr(main.subprocess, "run", palsu)
+    monkeypatch.setattr(main.shutil, "which", lambda n: "/usr/bin/" + n)
+
+    # belum disiapkan: tanpa kunci SSH & tanpa GenieACS -> dilewati tanpa peringatan
+    main.CONFIG["GENIEACS_URL"] = ""
+    assert main.backup_perangkat(datetime(2026, 10, 10, 3)) == {"mikrotik": None, "acs": None}
+    assert panggil == []
+
+    kunci = main._kunci_backup_mikrotik()
+    os.makedirs(os.path.dirname(kunci), exist_ok=True)
+    open(kunci, "w").write("kunci")
+    main.CONFIG["GENIEACS_URL"] = "http://10.99.0.1:7557"
+    main._terkirim.clear()
+    main.proses_backup_harian(datetime(2026, 10, 10, 3))        # Sabtu, backup pertama -> mingguan
+    ssh = next(c for c in panggil if c[0] == "ssh")
+    assert ssh[-1] == "/export terse" and ssh[-2] == "indeso-backup@" + main.CONFIG["MIKROTIK_HOST"]
+    assert "BatchMode=yes" in ssh and "show-sensitive" not in " ".join(ssh)
+    mongo = [c for c in panggil if c[0] == "mongodump"]
+    assert "--excludeCollection=cache" in mongo[0] and "--nsInclude=genieacs.presets" in mongo[1]
+    rsc = os.path.join(folder, "mikrotik-2026-10-10.rsc")
+    assert open(rsc).read() == keadaan["export"] and oct(os.stat(rsc).st_mode & 0o777) == "0o600"
+    capt = [x["data"]["caption"] for x in main._terkirim if "caption" in x["data"]]
+    assert any("Config MikroTik 2026-10-10" in c and "tanpa password" in c for c in capt)
+    assert any("Pengaturan GenieACS" in c for c in capt)
+    assert not [x for x in main._terkirim if "Backup perangkat" in x["data"].get("text", "")]
+
+    # hari berikutnya (bukan mingguan): export sama -> tidak dikirim; baris jam beda diabaikan
+    keadaan["export"] = keadaan["export"].replace("02:00:00", "03:00:00")
+    main._terkirim.clear()
+    main.proses_backup_harian(datetime(2026, 10, 12, 3))
+    capt = [x["data"]["caption"] for x in main._terkirim if "caption" in x["data"]]
+    assert not any("MikroTik" in c or "GenieACS" in c for c in capt)
+    # config berubah -> dikirim walau bukan hari mingguan
+    keadaan["export"] += "add name=LAN\n"
+    main._terkirim.clear()
+    main.proses_backup_harian(datetime(2026, 10, 13, 3))
+    capt = [x["data"]["caption"] for x in main._terkirim if "caption" in x["data"]]
+    assert any("berubah sejak backup sebelumnya" in c for c in capt)
+
+    # export memuat rahasia -> disimpan, tidak dikirim, owner diberi tahu
+    keadaan["export"] += "/ppp secret\nadd name=a password=bocor\n"
+    main._terkirim.clear()
+    main.proses_backup_harian(datetime(2026, 10, 14, 3))
+    assert not any("MikroTik" in x["data"].get("caption", "") for x in main._terkirim)
+    assert any("baris rahasia" in x["data"].get("text", "") for x in main._terkirim)
+
+    # SSH & mongodump gagal -> backup database tetap jadi, owner diberi peringatan
+    keadaan.update(ssh_kode=255, export="", mongo_kode=1)
+    main._terkirim.clear()
+    main.proses_backup_harian(datetime(2026, 10, 15, 3))
+    assert os.path.exists(os.path.join(folder, "billing-2026-10-15.db"))
+    teks = " ".join(x["data"].get("text", "") for x in main._terkirim)
+    assert "config MikroTik gagal" in teks and "Permission denied" in teks and "GenieACS gagal" in teks
+
+    # backup manual ikut membuat backup perangkat
+    keadaan.update(ssh_kode=0, export="# x by RouterOS 7.8\n/ip address\nadd address=1.2.3.4/24\n", mongo_kode=0)
+    r = o.post("/api/backup").json()
+    assert r["perangkat"]["mikrotik"]["berkas"].endswith(".rsc") and not r["perangkat"]["acs"].get("galat")
