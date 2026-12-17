@@ -8,7 +8,7 @@ belum kode. Kelak dokumen ini juga dibaca UNICORN sendiri sebagai dasar jati dir
 | No | Bab | Status |
 |---|---|---|
 | 1 | [Jati diri](01-jati-diri.md) — nama, panggilan, bahasa, sifat, sikap saat berbeda pendapat | ✅ disepakati |
-| 2 | Memori — apa yang diingat, susunan, kapan usang, apa yang tidak boleh disimpan | belum |
+| 2 | [Memori](02-memori.md) — buku catatan (bisa bertambah), privasi, label & perawatan, lama ingatan, kendali Pambudi | ✅ disepakati |
 | 3 | Izin & keamanan — siapa boleh apa, penyalahgunaan | belum |
 | 4 | Kemampuan — daftar pekerjaan INDESO yang dikerjakan UNICORN | belum |
 | 5 | Tumbuh & berkembang — belajar, mengusulkan fitur, menguji diri | belum |
@@ -16,6 +16,8 @@ belum kode. Kelak dokumen ini juga dibaca UNICORN sendiri sebagai dasar jati dir
 | 7 | Tahapan — urutan pembangunan dari versi pertama sampai dewasa | belum |
 
 ## Keputusan umum (sudah disepakati)
+- UNICORN juga **teman berpikir Pambudi untuk banyak hal** (ekonomi, psikologi, bisnis, dan lainnya), tidak
+  hanya jaringan dan kode.
 - **Satu asisten** untuk semua orang. Kemampuannya menyesuaikan peran lawan bicara (owner, admin, teknisi, mitra,
   pelanggan, tamu). Peran ditentukan INDESO dari ID Telegram / nomor WhatsApp, **bukan oleh AI**.
 - Pintu: Telegram, WhatsApp, dashboard, dan pemicu otomatis (jadwal & kejadian jaringan).
