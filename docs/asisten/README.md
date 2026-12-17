@@ -11,7 +11,7 @@ belum kode. Kelak dokumen ini juga dibaca UNICORN sendiri sebagai dasar jati dir
 | 2 | [Memori](02-memori.md) — buku catatan (bisa bertambah), privasi, label & perawatan, lama ingatan, kendali Pambudi | ✅ disepakati |
 | 3 | [Izin & keamanan](03-izin-keamanan.md) — hanya untuk Pambudi dulu, pengaman bertingkat + PIN, anti-akal-akalan, data ke penyedia AI | ✅ disepakati |
 | 4 | [Kemampuan](04-kemampuan.md) — 13 kemampuan, jelajah internet, belajar mandiri apa saja (jatah 30%), boleh menghubungi Pambudi kapan pun | ✅ disepakati |
-| 5 | Tumbuh & berkembang — belajar, mengusulkan fitur, menguji diri | belum |
+| 5 | [Tumbuh & berkembang](05-tumbuh-berkembang.md) — rapor bulanan, alur menambah kemampuan + ujian UNICORN, ganti otak, tumbuh bersama Pambudi | ✅ disepakati |
 | 6 | Rumah & ketahanan — server, cadangan, pindah server, biaya | belum |
 | 7 | Tahapan — urutan pembangunan dari versi pertama sampai dewasa | belum |
 
