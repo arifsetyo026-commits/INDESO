@@ -53,6 +53,20 @@ Prinsip: memori menyimpan **pelajaran**; **data** tetap di database INDESO di se
 3. **Laporan bersih-bersih memori bulanan** ke Pambudi: catatan lewat tanggal cek ulang, yang bertentangan, yang
    tidak pernah terpakai.
 
+## Membaca memori dengan hemat
+UNICORN **tidak membaca semua catatan** setiap kali — seperti di perpustakaan: buka daftar isi, baca halaman yang perlu.
+
+| Lapisan | Dibaca kapan | Ukuran |
+|---|---|---|
+| 1. **Inti** (jati diri + aturan terpenting) | Setiap saat | Sengaja dijaga **maksimal 1–2 halaman** |
+| 2. **Daftar isi** (satu baris per catatan) | Saat perlu mencari | Ringkas |
+| 3. **Catatan terkait** | Hanya yang relevan dengan pertanyaan | Beberapa catatan |
+
+- **Pencarian dikerjakan server** (gratis); hanya hasilnya yang dikirim ke AI.
+- **Catatan lama dirangkum**: jurnal harian → mingguan → bulanan. Detail tetap di GitHub, yang dibaca rangkumannya.
+- **Bagian inti disimpan sementara** di sisi penyedia AI (prompt caching) supaya pembacaan berulang lebih murah.
+- **Biaya membaca memori masuk rapor bulanan**; bila membengkak, UNICORN mengusulkan perampingan.
+
 ## Lama ingatan percakapan
 | Percakapan dengan | Teks chat disimpan (database server) |
 |---|---|
