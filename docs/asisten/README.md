@@ -13,7 +13,7 @@ belum kode. Kelak dokumen ini juga dibaca UNICORN sendiri sebagai dasar jati dir
 | 4 | [Kemampuan](04-kemampuan.md) — 13 kemampuan, jelajah internet, belajar mandiri apa saja (jatah 30%), boleh menghubungi Pambudi kapan pun | ✅ disepakati |
 | 5 | [Tumbuh & berkembang](05-tumbuh-berkembang.md) — rapor bulanan, alur menambah kemampuan + ujian UNICORN, ganti otak, tumbuh bersama Pambudi | ✅ disepakati |
 | 6 | [Rumah & ketahanan](06-rumah-ketahanan.md) — mulai di VPS INDESO, batas Rp50 ribu/bulan, bertahan saat ada yang rusak | ✅ disepakati |
-| 7 | Tahapan — urutan pembangunan dari versi pertama sampai dewasa | belum |
+| 7 | [Tahapan](07-tahapan.md) — Persiapan, Lahir, Belajar, Bertindak, Mencipta, Mandiri, Melayani | ✅ disepakati |
 
 ## Keputusan umum (sudah disepakati)
 - UNICORN juga **teman berpikir Pambudi untuk banyak hal** (ekonomi, psikologi, bisnis, dan lainnya), tidak
