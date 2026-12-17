@@ -383,6 +383,16 @@ button:active:not(:disabled),.btn:active,.btnS:active,.close:active,.plSave:acti
 <label class="plCek"><input type="checkbox" id="plGratis"> Pelanggan gratis (tidak ditagih)</label>
 <label class="plCek"><input type="checkbox" id="plMitra"> Tampilkan ke mitra (ikut dihitung komisi bila lunas)</label>
 <label class="plCek" id="plInsGratisWrap"><input type="checkbox" id="plInsGratis"> Gratis, tetap dihitung komisi mitra tiap bulan</label>
+<div class="kuPanel" id="plVoucher" style="margin:14px 0 4px">
+ <b style="font-size:var(--fs-sm)">🎁 Voucher promo</b>
+ <div class="plSub">Potongan tagihan untuk pelanggan ini. Langsung memotong tagihan belum bayar yang paling lama; bila belum ada, otomatis dipakai di tagihan berikutnya.</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+  <select id="vpNominal" style="flex:0 0 auto;width:auto"><option value="25000">Rp 25.000</option><option value="50000">Rp 50.000</option></select>
+  <input id="vpCatatan" placeholder="Catatan (mis. promo ajak tetangga)" maxlength="150" style="flex:1;min-width:140px">
+  <button class="btnS go" type="button" onclick="beriVoucher()">Berikan voucher</button>
+ </div>
+ <div class="plMsg" id="vpMsg"></div><div id="vpList"></div>
+</div>
 <div class="plBtns"><button class="plSave" onclick="savePelanggan()">Simpan</button><button class="plCancel" onclick="backPelanggan()">Batal</button><button class="plCancel" onclick="tiketDariPelanggan()">Buat tiket gangguan</button><button class="plCancel" onclick="const u=$('plUser').value;closeModal('pelangganModal');openDiagnosa(u)">Diagnosa</button><button class="plCancel" style="color:#b42318;border-color:#f3c3bd" onclick="hapusPelanggan()">Hapus pelanggan</button></div>
 <div class="plMsg" id="plMsg"></div></div></div>
 <div id="plLokasiView" style="display:none">
@@ -1564,7 +1574,35 @@ function editPelanggan(i){
  $('plSecretInfo').innerHTML=p.secret_target?'<span style="color:#b45309">⏳ Menunggu sinkron MikroTik: secret akan '+(p.secret_target==='nonaktif'?'dinonaktifkan':'diaktifkan')+' begitu MikroTik terjangkau.</span>':(p.secret_nonaktif?'Secret PPPoE pelanggan ini sedang nonaktif di MikroTik.':'');
  $('plPaket').innerHTML='<option value="">— pilih paket —</option>'+pl.paket.map(k=>`<option value="${k.id}" ${k.id===p.paket_id?'selected':''}>${esc(k.nama)} · ${k.kecepatan_mbps} Mbps · ${rp(k.harga)}</option>`).join('');
  $('plMsg').textContent='';
- tampilkanView('form');
+ tampilkanView('form'); muatVoucher();
+}
+// ===== Voucher promo pelanggan (Rp25.000 / Rp50.000), diberikan dari profil pelanggan =====
+function renderVoucher(d){
+ const st={tersedia:'<span class="chip warn">Menunggu tagihan</span>',dipakai:'<span class="chip ok">Terpakai</span>',dibatalkan:'<span class="chip bad">Dibatalkan</span>'};
+ const ring=(d.tersedia||d.dipakai)?`<div class="plSub" style="margin-top:6px">${d.tersedia?'Menunggu tagihan: <b>'+rp(d.tersedia)+'</b>':''}${d.tersedia&&d.dipakai?' · ':''}${d.dipakai?'Sudah memotong tagihan: <b>'+rp(d.dipakai)+'</b>':''}</div>`:'';
+ $('vpList').innerHTML=ring+((d.voucher||[]).length?d.voucher.map(v=>`<div class="plRow" style="cursor:default"><div><div class="plName">${rp(v.nominal)} <span class="plSub">#${v.id}</span></div>
+  <div class="plSub">Diberikan ${esc(tglPendek(v.diberikan_pada.slice(0,10)))} oleh ${esc(v.diberikan_oleh)}${v.catatan?' · '+esc(v.catatan):''}${v.status==='dipakai'?' · memotong tagihan '+esc(v.periode||'')+(v.tagihan_lunas?' (lunas)':''):''}${v.status==='dibatalkan'?' · dibatalkan '+esc(v.dibatalkan_oleh||'')+': '+esc(v.alasan_batal||''):''}</div></div>
+  <div style="display:flex;gap:6px;align-items:center">${st[v.status]||''}${v.status!=='dibatalkan'&&!v.tagihan_lunas?`<button class="btnS" type="button" onclick="batalVoucher(${v.id},${v.nominal})">Batalkan</button>`:''}</div></div>`).join(''):'<div class="muted" style="margin-top:6px">Belum pernah diberi voucher.</div>');
+}
+async function muatVoucher(){
+ $('vpMsg').textContent=''; $('vpList').innerHTML='<div class="muted">Memuat…</div>';
+ try{ renderVoucher(await jsonAtauError(await fetch('/api/voucher-promo/'+encodeURIComponent(pl.cur)))); }
+ catch(e){ $('vpList').innerHTML=''; $('vpMsg').style.color='#b42318'; $('vpMsg').textContent='Voucher gagal dimuat: '+e.message; }
+}
+async function beriVoucher(){
+ const p=pl.data.find(x=>x.username===pl.cur)||{}, nominal=Number($('vpNominal').value), catatan=$('vpCatatan').value.trim();
+ if(!confirm('Berikan voucher promo '+rp(nominal)+' kepada '+(p.nama||pl.cur)+'?')) return;
+ try{ const d=await jsonAtauError(await fetch('/api/voucher-promo/'+encodeURIComponent(pl.cur),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nominal,catatan:catatan||null})}));
+  $('vpCatatan').value=''; renderVoucher(d);
+  $('vpMsg').style.color='#0b7a3b'; $('vpMsg').textContent='Voucher '+rp(nominal)+' diberikan'+(d.memotong?' · langsung memotong tagihan '+d.memotong.periode:' · akan memotong tagihan berikutnya')+'.'; }
+ catch(e){ $('vpMsg').style.color='#b42318'; $('vpMsg').textContent='Voucher tidak diberikan: '+e.message; }
+}
+async function batalVoucher(id,nominal){
+ const alasan=prompt('Alasan membatalkan voucher '+rp(nominal)+' (#'+id+')?\nBila sudah memotong tagihan yang belum lunas, potongannya dikembalikan ke tagihan.');
+ if(alasan===null) return;
+ try{ const d=await jsonAtauError(await fetch('/api/voucher-promo/batal/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alasan})}));
+  renderVoucher(d); $('vpMsg').style.color='#0b7a3b'; $('vpMsg').textContent='Voucher #'+id+' dibatalkan'+(d.tagihan_kembali?' · tagihan '+d.tagihan_kembali+' kembali '+rp(nominal)+' lebih besar':'')+'.'; }
+ catch(e){ $('vpMsg').style.color='#b42318'; $('vpMsg').textContent='Gagal membatalkan: '+e.message; }
 }
 function backPelanggan(){
  $('plTitle').textContent='Data Pelanggan';

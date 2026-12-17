@@ -408,7 +408,7 @@ async function muat(){
  $('cTagihSub').textContent=tunggu.length?(tunggu.slice().sort((a,b)=>a.periode<b.periode?-1:1).map(t=>namaP(t.periode)).join(', ')+(tertua?' · jatuh tempo '+tgl(tertua.jatuh_tempo):'')):belum.length?'Bukti bayar Anda sedang dicek admin.':'Terima kasih, semua tagihan sudah dibayar.';
  const baris=d.tagihan.map(t=>{ const st=t.lunas?'ok':dicek.has(t.periode)?'off':t.terlambat?'bad':'warn';
   return `<div class="tgRow s-${st}"><div class="tgBln"><b>${esc(BLN[+t.periode.slice(5)-1].slice(0,3))}</b><small>${esc(t.periode.slice(0,4))}</small></div>
-  <div class="tgIsi"><div class="jml">${rp(t.jumlah)}</div><div class="sub">${t.lunas?'Dibayar '+esc(tgl(t.tgl_bayar))+(t.metode?' · '+esc(t.metode):'')+` · <a href="/api/portal/kwitansi/${esc(t.periode)}" target="_blank" rel="noopener">Kwitansi</a>`:'Jatuh tempo '+esc(tgl(t.jatuh_tempo))}</div></div>
+  <div class="tgIsi"><div class="jml">${rp(t.jumlah)}</div>${t.voucher?`<div class="sub">🎁 sudah dipotong voucher ${rp(t.voucher)}</div>`:''}<div class="sub">${t.lunas?'Dibayar '+esc(tgl(t.tgl_bayar))+(t.metode?' · '+esc(t.metode):'')+` · <a href="/api/portal/kwitansi/${esc(t.periode)}" target="_blank" rel="noopener">Kwitansi</a>`:'Jatuh tempo '+esc(tgl(t.jatuh_tempo))}</div></div>
   <div class="right">${t.lunas?'<span class="chip ok">Lunas</span>':dicek.has(t.periode)?'<span class="chip off">Sedang dicek</span>':t.terlambat?'<span class="chip bad">Terlambat</span>':'<span class="chip warn">Belum bayar</span>'}</div></div>`; });
  tagihanBaris=baris; tampilTagihan();
  jejakBayar(d.tagihan,dicek);
@@ -418,6 +418,7 @@ async function muat(){
  gangguan=d.gangguan;
  if(d.gangguan&&!n.online&&!n.isolir) $('cPaket').textContent='Karena gangguan jaringan · sedang ditangani teknisi';
  $('spanduk').innerHTML=(d.gangguan?`<div class="spanduk gangguan"><i>⚠️</i><div><b>Sedang ada gangguan jaringan${d.gangguan.jenis==='jalur'?' di jalur kabel wilayah Anda':''}</b>Terdeteksi sejak pukul ${esc(d.gangguan.sejak)} dan sedang ditangani teknisi kami. ${n.online?'Internet Anda saat ini masih tersambung. Bila nanti terputus, Anda tidak perlu melapor.':'Anda tidak perlu melapor; internet akan tersambung sendiri setelah perbaikan selesai. Mohon maaf atas ketidaknyamanannya.'}</div></div>`:'')
+  +((d.voucher||[]).length?`<div class="spanduk info"><i>🎁</i><div><b>Anda punya voucher ${rp(d.voucher.reduce((a,v)=>a+v.nominal,0))}</b>${d.voucher.length>1?d.voucher.length+' voucher promo ':'Voucher promo '}akan otomatis memotong tagihan Anda berikutnya.${d.voucher.filter(v=>v.catatan).map(v=>' ('+esc(v.catatan)+')').join('')}</div></div>`:'')
   +(d.pengumuman?`<div class="spanduk info"><i>📢</i><div><b>Pengumuman</b>${esc(d.pengumuman).replace(/\n/g,'<br>')}</div></div>`:'');
  if(d.wa){ const w=$('waAdmin'); w.href=d.wa+'?text='+encodeURIComponent('Halo admin '+(d.usaha||'')+', saya '+(d.nama||'')+' (ID '+(d.id_pelanggan||d.username)+'). '); w.style.display=''; }
  muatWifi(); muatTiket();
