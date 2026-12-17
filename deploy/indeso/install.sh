@@ -3,8 +3,6 @@
 #
 #   sudo bash install.sh                          # alamat otomatis indeso.<ip>.sslip.io
 #   sudo DOMAIN=indeso.contoh.my.id EMAIL=anda@mail.com bash install.sh
-#   sudo MODE=lokal bash install.sh               # server di kantor tanpa IP publik (docs/server-lokal.md):
-#                                                 # tanpa certbot; dari internet lewat Cloudflare Tunnel
 #
 # - INDESO jalan sebagai layanan systemd "indeso" di 127.0.0.1:8000, dibuka lewat nginx + HTTPS
 #   (Let's Encrypt). Data di /var/lib/indeso, konfigurasi di /etc/indeso/indeso.env.
@@ -21,16 +19,9 @@ DATA=/var/lib/indeso
 ETC=/etc/indeso
 REPO_URL="${REPO_URL:-https://github.com/arifsetyo026-commits/INDESO.git}"
 
-MODE="${MODE:-vps}"
-case "$MODE" in vps|lokal) ;; *) echo "MODE harus vps atau lokal."; exit 1;; esac
-if [ "$MODE" = lokal ]; then
-  DOMAIN="_"
-  echo "Mode server lokal: dashboard di LAN lewat http://<ip-server>, dari internet lewat Cloudflare Tunnel."
-else
-  IP_PUBLIK=$(curl -fsS -4 https://api.ipify.org)
-  DOMAIN="${DOMAIN:-indeso.$(echo "$IP_PUBLIK" | tr . -).sslip.io}"
-  echo "Alamat dashboard: https://${DOMAIN}"
-fi
+IP_PUBLIK=$(curl -fsS -4 https://api.ipify.org)
+DOMAIN="${DOMAIN:-indeso.$(echo "$IP_PUBLIK" | tr . -).sslip.io}"
+echo "Alamat dashboard: https://${DOMAIN}"
 
 echo "== Cek port 80/443"
 if ss -ltnpH '( sport = :80 or sport = :443 )' | grep -v nginx | grep -q .; then
@@ -40,9 +31,7 @@ fi
 
 echo "== Paket"
 apt-get update -y
-PAKET=(git python3-venv python3-pip snmp nginx)
-[ "$MODE" = vps ] && PAKET+=(certbot python3-certbot-nginx)
-apt-get install -y "${PAKET[@]}"
+apt-get install -y git python3-venv python3-pip snmp nginx certbot python3-certbot-nginx
 
 echo "== Kode aplikasi di ${APP}"
 id indeso >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin --user-group indeso
@@ -88,14 +77,9 @@ if [ -f "$CONF" ] && ! grep -q "$OLT_SUBNET" "$CONF"; then
 fi
 
 echo "== nginx + HTTPS"
-DENGAR_BAWAAN=""
-if [ "$MODE" = lokal ]; then
-  DENGAR_BAWAAN=" default_server"
-  rm -f /etc/nginx/sites-enabled/default   # situs bawaan nginx juga default_server di port 80
-fi
 cat > /etc/nginx/sites-available/indeso <<NGX
 server {
-    listen 80${DENGAR_BAWAAN};
+    listen 80;
     server_name ${DOMAIN};
     client_max_body_size 25m;
     location / {
@@ -110,21 +94,6 @@ NGX
 ln -sf /etc/nginx/sites-available/indeso /etc/nginx/sites-enabled/indeso
 nginx -t && systemctl reload-or-restart nginx
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp; ufw allow 443/tcp; fi
-
-if [ "$MODE" = lokal ]; then
-  cat <<SELESAI
-
-==================================================================
- INDESO terpasang (belum dinyalakan). Mode server lokal.
- Dashboard di jaringan kantor: http://<ip-server-ini>
- Langkah berikutnya: docs/server-lokal.md
-   - pulihkan data:  sudo bash ${APP}/deploy/indeso/impor-data.sh /media/usb/billing-TANGGAL.db
-   - akses internet: sudo bash ${APP}/deploy/indeso/pasang-cloudflare.sh
-==================================================================
-SELESAI
-  exit 0
-fi
-
 if [ -n "${EMAIL:-}" ]; then AKUN=(-m "$EMAIL"); else AKUN=(--register-unsafely-without-email); fi
 if ! certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos "${AKUN[@]}" --redirect; then
   echo "Sertifikat HTTPS gagal dibuat. Pastikan firewall penyedia VPS membuka TCP 80 & 443,"
