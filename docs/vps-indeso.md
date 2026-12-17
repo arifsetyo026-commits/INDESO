@@ -112,6 +112,8 @@ Sertifikat HTTPS diperbarui otomatis oleh certbot.
 **Pemantau dari luar.** Daftarkan `https://<alamat-dashboard>/healthz` di layanan pemantau gratis (mis. UptimeRobot, cek tiap 5 menit, kirim notifikasi ke email/Telegram). Alamat ini membalas 503 bila loop pemantauan INDESO macet, dan tidak bisa dihubungi sama sekali bila VPS/INDESO mati. Server GenieACS yang tidak merespons ±15 menit dilaporkan otomatis ke Telegram.
 
 ### Bila VPS hilang / rusak total
+Pindah ke server di kantor (tanpa VPS, lewat Cloudflare Tunnel): lihat `docs/server-lokal.md`.
+
 1. Siapkan VPS Ubuntu baru, pasang ulang GenieACS (`deploy/genieacs/install.sh`) dan INDESO (`deploy/indeso/install.sh`).
 2. Unduh backup `billing-YYYY-MM-DD.db` terbaru dari chat Telegram owner, dan ZIP nota terakhir bila ada.
 3. Salin ke VPS (layanan dalam keadaan mati): `sudo systemctl stop indeso; sudo rm -f /var/lib/indeso/billing.db-wal /var/lib/indeso/billing.db-shm; sudo cp billing-*.db /var/lib/indeso/billing.db && sudo chown indeso:indeso /var/lib/indeso/billing.db`. Ekstrak ZIP nota ke `/var/lib/indeso/nota/`.

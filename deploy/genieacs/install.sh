@@ -5,6 +5,9 @@
 #
 # PPPOE_SUBNET : pool IP PPPoE pelanggan di MikroTik (ONU memakai IP ini); boleh beberapa, pisahkan koma
 # LAN_SUBNET   : jaringan kantor tempat INDESO (HP Termux) berjalan
+# MT_PUB       : (opsional) public key wg-acs MikroTik yang SUDAH ADA. Diisi saat pindah server: kunci MikroTik
+#                tidak diganti, cukup peer-nya yang diarahkan ke server baru (lihat docs/server-lokal.md).
+# ENDPOINT     : (opsional) alamat server yang dihubungi MikroTik; bawaan = IP publik server ini.
 # Semua layanan ACS hanya mendengarkan di alamat terowongan WireGuard (10.99.0.1) atau
 # localhost, jadi tidak terbuka ke internet tanpa perlu mengubah firewall VPS.
 # Aman dipasang di VPS yang sudah menjalankan layanan lain: memakai antarmuka WireGuard
@@ -16,7 +19,9 @@ PPPOE_SUBNET="${PPPOE_SUBNET:?Isi PPPOE_SUBNET, mis. 10.10.0.0/16}"
 LAN_SUBNET="${LAN_SUBNET:?Isi LAN_SUBNET, mis. 192.168.50.0/24}"
 WG_IF="${WG_IF:-wgacs}"
 WG_PORT="${WG_PORT:-}"
-MT_WG_PORT="${MT_WG_PORT:-13299}"   # listen-port antarmuka baru di MikroTik (beda dengan terowongan yang sudah ada)
+MT_WG_PORT="${MT_WG_PORT:-13299}"
+MT_PUB="${MT_PUB:-}"
+ENDPOINT="${ENDPOINT:-}"   # listen-port antarmuka baru di MikroTik (beda dengan terowongan yang sudah ada)
 WG_VPS_IP="10.99.0.1"
 WG_MT_IP="10.99.0.2"
 GENIEACS_VERSI="${GENIEACS_VERSI:-1.2.13}"
@@ -141,9 +146,16 @@ systemctl daemon-reload
 echo "== WireGuard (VPS ${WG_VPS_IP} <-> MikroTik ${WG_MT_IP})"
 umask 077
 [ -f /etc/wireguard/vps.key ] || wg genkey > /etc/wireguard/vps.key
-[ -f /etc/wireguard/mikrotik.key ] || wg genkey > /etc/wireguard/mikrotik.key
 VPS_PRIV=$(cat /etc/wireguard/vps.key); VPS_PUB=$(wg pubkey < /etc/wireguard/vps.key)
-MT_PRIV=$(cat /etc/wireguard/mikrotik.key); MT_PUB=$(wg pubkey < /etc/wireguard/mikrotik.key)
+if [ -n "$MT_PUB" ]; then
+  # Pindah server: MikroTik tetap memakai kuncinya sendiri, tidak ada private key yang dibuat/dicetak.
+  echo "$MT_PUB" | grep -Eq '^[A-Za-z0-9+/]{43}=$' || { echo "MT_PUB bukan public key WireGuard yang sah."; exit 1; }
+  KUNCI_MT_LAMA=1; MT_PRIV=""
+else
+  KUNCI_MT_LAMA=0
+  [ -f /etc/wireguard/mikrotik.key ] || wg genkey > /etc/wireguard/mikrotik.key
+  MT_PRIV=$(cat /etc/wireguard/mikrotik.key); MT_PUB=$(wg pubkey < /etc/wireguard/mikrotik.key)
+fi
 if [ -f "/etc/wireguard/${WG_IF}.conf" ] && ! grep -q "MikroTik kantor (INDESO ACS)" "/etc/wireguard/${WG_IF}.conf"; then
   echo "/etc/wireguard/${WG_IF}.conf sudah ada dan bukan buatan skrip ini. Pakai WG_IF=nama-lain."; exit 1
 fi
@@ -242,7 +254,16 @@ curl -fsS -X PUT -H 'Content-Type: application/json' \
   --data "{\"weight\":0,\"channel\":\"\",\"events\":{},\"precondition\":\"\",\"configurations\":[{\"type\":\"provision\",\"name\":\"indeso-default\",\"args\":[\"${CR_USER}\",\"${CR_PASS}\"]}]}" \
   "$NBI/presets/indeso-default"
 
-VPS_IP=$(curl -fsS https://api.ipify.org || echo "IP_PUBLIK_VPS")
+VPS_IP="${ENDPOINT:-$(curl -fsS https://api.ipify.org || echo "IP_PUBLIK_VPS")}"
+if [ "$KUNCI_MT_LAMA" = 1 ]; then
+  PERINTAH_MT="/interface wireguard peers set [find interface=wg-acs] public-key=\"${VPS_PUB}\" endpoint-address=${VPS_IP} endpoint-port=${WG_PORT}"
+else
+  PERINTAH_MT="/interface wireguard add name=wg-acs listen-port=${MT_WG_PORT} private-key=\"${MT_PRIV}\"
+/interface wireguard peers add interface=wg-acs public-key=\"${VPS_PUB}\" endpoint-address=${VPS_IP} endpoint-port=${WG_PORT} allowed-address=${WG_VPS_IP}/32 persistent-keepalive=25s
+/ip address add address=${WG_MT_IP}/24 interface=wg-acs
+/ip firewall filter add chain=forward in-interface=wg-acs src-address=${WG_VPS_IP} action=accept comment=\"ACS -> ONU (connection request)\" place-before=0
+/ip firewall filter add chain=forward out-interface=wg-acs action=accept comment=\"ONU & INDESO -> ACS\" place-before=0"
+fi
 cat <<SELESAI
 
 ==================================================================
@@ -255,11 +276,7 @@ cat <<SELESAI
 
  Tempel perintah ini di Terminal MikroTik (RouterOS v7):
 
-/interface wireguard add name=wg-acs listen-port=${MT_WG_PORT} private-key="${MT_PRIV}"
-/interface wireguard peers add interface=wg-acs public-key="${VPS_PUB}" endpoint-address=${VPS_IP} endpoint-port=${WG_PORT} allowed-address=${WG_VPS_IP}/32 persistent-keepalive=25s
-/ip address add address=${WG_MT_IP}/24 interface=wg-acs
-/ip firewall filter add chain=forward in-interface=wg-acs src-address=${WG_VPS_IP} action=accept comment="ACS -> ONU (connection request)" place-before=0
-/ip firewall filter add chain=forward out-interface=wg-acs action=accept comment="ONU & INDESO -> ACS" place-before=0
+${PERINTAH_MT}
 
  URL ACS untuk diisi di menu TR-069 setiap ONU:  http://${WG_VPS_IP}:7547/
  Web GenieACS (lewat LAN kantor):                http://${WG_VPS_IP}:3000/

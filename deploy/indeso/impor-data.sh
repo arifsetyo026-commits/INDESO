@@ -2,6 +2,7 @@
 # Pindahkan data INDESO dari HP (Termux) ke VPS lalu nyalakan layanan.
 #
 #   sudo bash impor-data.sh ~/indeso-data.tgz
+#   sudo bash impor-data.sh billing-2026-12-15.db     # backup harian dari Telegram (server pengganti)
 #
 # Arsip dibuat di Termux (lihat docs/vps-indeso.md) dan berisi billing.db, isp_history.db,
 # nota/, backup/ (opsional), dan .env. Data lama di VPS (bila ada) disimpan ke /var/lib/indeso.lama-*.
@@ -13,7 +14,11 @@ ENVF=/etc/indeso/indeso.env
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-tar -xzf "$ARSIP" -C "$TMP"
+[ -f "$ARSIP" ] || { echo "Berkas $ARSIP tidak ditemukan."; exit 1; }
+case "$ARSIP" in
+  *.db) cp "$ARSIP" "$TMP/billing.db" ;;   # backup Telegram: satu berkas database, tanpa .env
+  *) tar -xzf "$ARSIP" -C "$TMP" ;;
+esac
 [ -f "$TMP/billing.db" ] || { echo "billing.db tidak ada di arsip."; exit 1; }
 python3 - "$TMP/billing.db" <<'PY'
 import sqlite3, sys
@@ -36,8 +41,18 @@ if [ -f "$TMP/.env" ]; then
   grep -v -E '^(MIKROTIK_HOST|GENIEACS_URL|GENIEACS_USER|GENIEACS_PASS|INDESO_DATA_DIR)=' "$TMP/.env" > "$ENVF"
   { echo "MIKROTIK_HOST=10.99.0.2"; echo "GENIEACS_URL=http://127.0.0.1:7557"; echo "GENIEACS_USER="; echo "GENIEACS_PASS="; } >> "$ENVF"
   chown root:indeso "$ENVF"; chmod 640 "$ENVF"
+elif [ -f "$ENVF" ]; then
+  # Hanya database (tanpa .env): arahkan alamat MikroTik & GenieACS ke jalur server, isian lain tidak diubah.
+  sed -i -E -e 's|^MIKROTIK_HOST=.*|MIKROTIK_HOST=10.99.0.2|' -e 's|^GENIEACS_URL=.*|GENIEACS_URL=http://127.0.0.1:7557|' \
+    -e 's|^GENIEACS_USER=.*|GENIEACS_USER=|' -e 's|^GENIEACS_PASS=.*|GENIEACS_PASS=|' "$ENVF"
 fi
 
+if grep -Eq '^(TELEGRAM_BOT_TOKEN|MIKROTIK_PASSWORD)=$' "$ENVF"; then
+  echo
+  echo "PERHATIAN: ${ENVF} belum lengkap (token Telegram / password MikroTik masih kosong)."
+  echo "Isi dulu: sudo nano ${ENVF}   lalu: sudo systemctl restart indeso"
+  echo "Token bot bisa diambil lagi dari @BotFather -> /mybots -> pilih bot -> API Token."
+fi
 systemctl enable indeso
 systemctl restart indeso
 sleep 5
