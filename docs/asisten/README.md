@@ -12,7 +12,7 @@ belum kode. Kelak dokumen ini juga dibaca UNICORN sendiri sebagai dasar jati dir
 | 3 | [Izin & keamanan](03-izin-keamanan.md) — hanya untuk Pambudi dulu, pengaman bertingkat + PIN, anti-akal-akalan, data ke penyedia AI | ✅ disepakati |
 | 4 | [Kemampuan](04-kemampuan.md) — 13 kemampuan, jelajah internet, belajar mandiri apa saja (jatah 30%), boleh menghubungi Pambudi kapan pun | ✅ disepakati |
 | 5 | [Tumbuh & berkembang](05-tumbuh-berkembang.md) — rapor bulanan, alur menambah kemampuan + ujian UNICORN, ganti otak, tumbuh bersama Pambudi | ✅ disepakati |
-| 6 | Rumah & ketahanan — server, cadangan, pindah server, biaya | belum |
+| 6 | [Rumah & ketahanan](06-rumah-ketahanan.md) — mulai di VPS INDESO, batas Rp50 ribu/bulan, bertahan saat ada yang rusak | ✅ disepakati |
 | 7 | Tahapan — urutan pembangunan dari versi pertama sampai dewasa | belum |
 
 ## Keputusan umum (sudah disepakati)
