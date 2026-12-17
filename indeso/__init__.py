@@ -15,6 +15,8 @@ Fitur lengkap (punya jalur API sendiri, didaftarkan main.py lewat app.include_ro
     wilayah.py     halaman admin wilayah: pelanggan & keuangan satu lokasi (/api/wilayah/data|pelanggan|keuangan)
     pemasangan.py  catatan pemasangan pelanggan: teknisi, ODP, ONU, biaya pasang, material (stok & harga dibekukan)
                    (/api/pemasangan)
+    voucher.py     voucher promo pelanggan Rp25.000/Rp50.000 dari profil pelanggan, memotong tagihan belum bayar
+                   (/api/voucher-promo/*)
 
     inti.py      pintu ke pembantu yang masih di main.py (db, CONFIG, cek login, aktivitas, Telegram), dibaca saat dipakai
 

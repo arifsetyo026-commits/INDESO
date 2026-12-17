@@ -41,6 +41,13 @@ berjalan 24/7 di Termux (Android) atau server Linux kecil.
 - **Log aktivitas** — setiap pelunasan, isolir, perubahan pelanggan/paket tercatat
   beserta akun pelakunya (menu Pengaturan). Buat akun terpisah untuk
   tiap petugas di Pengaturan → Pengguna.
+- **Voucher promo pelanggan** — admin/owner membuka *Ubah Data Pelanggan* → bagian **Voucher promo**, memilih
+  Rp25.000 atau Rp50.000 (+ catatan, mis. "promo ajak tetangga"), lalu *Berikan voucher*. Voucher langsung memotong
+  tagihan belum bayar yang paling lama; bila belum ada tagihan, otomatis dipakai saat tagihan berikutnya dibuat. Satu
+  voucher memotong satu tagihan secara utuh (tagihan yang jumlahnya tidak melebihi nominal voucher atau yang bukti
+  bayarnya sedang diperiksa dilewati). Voucher bisa dibatalkan selama tagihannya belum lunas (potongan dikembalikan),
+  tetap memotong walau tagihan dihitung ulang karena paket/diskon diganti, dan kembali tersedia bila tagihannya dihapus.
+  Pelanggan melihat voucher & potongannya di portal. Semua pemberian/pembatalan tercatat di log aktivitas.
 - **Billing** — tagihan bulanan otomatis (dibuat di hari terakhir bulan), tandai lunas,
   pengingat WhatsApp, rekap belum bayar ke Telegram.
 - **Keuangan** — catat pengeluaran (perangkat, bandwidth, gaji, jasa, listrik, sewa, dll.)

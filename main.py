@@ -4116,8 +4116,11 @@ def _buat_tagihan_pertama(conn, username: str, periode: str, tgl_pasang: str, ha
         catatan = f"bulan pertama diisi manual oleh {oleh}"
     if not jumlah:
         return 0
-    return conn.execute("INSERT OR IGNORE INTO tagihan (username, periode, jumlah, jatuh_tempo, catatan) VALUES (?,?,?,?,?)",
-                        (username, periode, int(jumlah), jatuh_tempo, catatan)).rowcount
+    n = conn.execute("INSERT OR IGNORE INTO tagihan (username, periode, jumlah, jatuh_tempo, catatan) VALUES (?,?,?,?,?)",
+                     (username, periode, int(jumlah), jatuh_tempo, catatan)).rowcount
+    if n:
+        terapkan_voucher(conn, username)        # voucher promo yang menunggu langsung memotong tagihan baru
+    return n
 
 
 class TambahPelangganIn(BaseModel):
@@ -4522,8 +4525,11 @@ def _buat_tagihan_satu(conn, username: str, periode: str) -> int:
     h = _hitung_tagihan(r["harga"], r["diskon"], r["tgl_pasang"], periode)
     if not h:
         return 0
-    return conn.execute("INSERT OR IGNORE INTO tagihan (username, periode, jumlah, jatuh_tempo, catatan) VALUES (?,?,?,?,?)",
-                        (username, periode, *h)).rowcount
+    n = conn.execute("INSERT OR IGNORE INTO tagihan (username, periode, jumlah, jatuh_tempo, catatan) VALUES (?,?,?,?,?)",
+                     (username, periode, *h)).rowcount
+    if n:
+        terapkan_voucher(conn, username)        # voucher promo yang menunggu langsung memotong tagihan baru
+    return n
 
 
 def _sesuaikan_tagihan_belum_bayar(conn, username: str, sebab: str, oleh: str) -> tuple[list, list]:
@@ -4557,12 +4563,19 @@ def _sesuaikan_tagihan_belum_bayar(conn, username: str, sebab: str, oleh: str) -
         if not h:
             lewat.append({"periode": t["periode"], "jumlah": t["jumlah"], "alasan": "tidak bisa dihitung ulang (cek tanggal pasang)"})
             continue
+        # Voucher promo yang menempel tetap memotong jumlah baru; bila tidak muat lagi, dilepas (dipakai ulang di bawah).
+        pot = potongan_voucher(conn, t["id"])
+        if pot and h[0] > pot:
+            h = (h[0] - pot, h[1], "; ".join(x for x in (h[2], f"dipotong voucher promo {_rp(pot)}") if x))
+        elif pot:
+            lepas_voucher_tagihan(conn, t["id"])
         if h[0] == t["jumlah"] and h[1] == t["jatuh_tempo"]:
             continue
         catatan = "; ".join(x for x in (h[2], f"disesuaikan {_rp(t['jumlah'])} → {_rp(h[0])} ({sebab}) oleh {oleh}") if x)
         conn.execute("UPDATE tagihan SET jumlah = ?, jatuh_tempo = ?, catatan = ? WHERE id = ? AND status != 'lunas'",
                      (h[0], h[1], catatan[:500], t["id"]))
         ubah.append({"periode": t["periode"], "lama": t["jumlah"], "baru": h[0]})
+    terapkan_voucher(conn, username)            # voucher yang dilepas di atas dicoba lagi ke tagihan lain
     return ubah, lewat
 
 
@@ -9504,6 +9517,7 @@ def portal_saya(request: Request):
                                "WHERE username = ? ORDER BY periode DESC LIMIT 12)) ORDER BY periode DESC", (u, u)).fetchall()
         isolir = conn.execute("SELECT 1 FROM isolir WHERE username = ?", (u,)).fetchone() is not None
         dipantau = _dipantau(conn, u)
+        voucher = voucher_portal(conn, u)
     if not p:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan. Hubungi admin.")
     sesi = next((x for x in (_latest_data.pppoe_users if _latest_data else []) if x.username == u), None)
@@ -9511,12 +9525,12 @@ def portal_saya(request: Request):
     daftar = [{"periode": t["periode"], "jumlah": t["jumlah"], "lunas": t["status"] == "lunas",
                "terlambat": t["status"] != "lunas" and t["jatuh_tempo"] < hari, "jatuh_tempo": t["jatuh_tempo"],
                "tgl_bayar": t["tgl_bayar"], "metode": _METODE_LABEL.get(t["metode_bayar"] or "", t["metode_bayar"])
-               if t["status"] == "lunas" else None} for t in tagihan]
+               if t["status"] == "lunas" else None, "voucher": voucher["per_periode"].get(t["periode"], 0)} for t in tagihan]
     return {"login": request.state.portal["login"], "nama": p["nama"], "username": p["username"], "id_pelanggan": p["id_pelanggan"],
             "alamat": p["alamat"], "paket": p["paket"], "kecepatan_mbps": p["kecepatan_mbps"],
             "internet": {"diketahui": _latest_data is not None and dipantau, "dipantau": dipantau,
                          "online": sesi is not None, "uptime": sesi.uptime if sesi else None, "isolir": isolir},
-            "berhenti": p["status"] == "berhenti",
+            "berhenti": p["status"] == "berhenti", "voucher": voucher["tersedia"],
             "tagihan": daftar, "belum_bayar": sum(t["jumlah"] for t in daftar if not t["lunas"]),
             "usaha": CONFIG["NAMA_USAHA"], "info_bayar": CONFIG["INFO_BAYAR"],
             "gangguan": None if p["status"] == "berhenti" else _gangguan_portal(u),
@@ -15201,6 +15215,11 @@ app.include_router(_router_kepatuhan)
 from indeso.wa import router as _router_wa  # noqa: E402
 from indeso.wa import _skema_wa, wa_loop  # noqa: E402,F401
 app.include_router(_router_wa)
+
+# Voucher promo pelanggan (potongan tagihan Rp25.000 / Rp50.000) dari profil pelanggan — indeso/voucher.py.
+from indeso.voucher import router as _router_voucher  # noqa: E402
+from indeso.voucher import _skema_voucher, terapkan_voucher, potongan_voucher, lepas_voucher_tagihan, voucher_portal  # noqa: E402,F401
+app.include_router(_router_voucher)
 
 
 if __name__ == "__main__":

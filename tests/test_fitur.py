@@ -6135,3 +6135,54 @@ def test_backup_config_mikrotik_dan_genieacs(siap, monkeypatch):
     keadaan.update(ssh_kode=0, export="# x by RouterOS 7.8\n/ip address\nadd address=1.2.3.4/24\n", mongo_kode=0)
     r = o.post("/api/backup").json()
     assert r["perangkat"]["mikrotik"]["berkas"].endswith(".rsc") and not r["perangkat"]["acs"].get("galat")
+
+
+def test_voucher_promo_pelanggan(siap):
+    main, o, k, m = siap
+    vp = "/api/voucher-promo/"
+    # hanya nominal 25rb/50rb; mitra tidak boleh; pelanggan gratis tidak bisa
+    assert o.post(vp + "budi", json={"nominal": 30000}).status_code == 400
+    assert m.post(vp + "budi", json={"nominal": 25000}).status_code == 403
+    assert o.post(vp + "server", json={"nominal": 25000}).status_code == 400
+    # belum ada tagihan: voucher menunggu, lalu otomatis memotong tagihan saat dibuat
+    r = k.post(vp + "budi", json={"nominal": 25000, "catatan": "promo ajak tetangga"}).json()
+    assert r["memotong"] is None and r["tersedia"] == 25000
+    assert o.post(vp + "ani", json={"nominal": 50000}).json()["tersedia"] == 50000
+    o.post("/api/tagihan/buat?periode=2026-10")
+    tg = {x["username"]: x for x in o.get("/api/tagihan?periode=2026-10").json()["tagihan"]}
+    assert tg["budi"]["jumlah"] == 125000 and tg["ani"]["jumlah"] == 150000 and tg["dwi"]["jumlah"] == 150000
+    # sudah ada tagihan belum bayar: langsung dipotong
+    r = o.post(vp + "budi", json={"nominal": 50000}).json()
+    assert r["memotong"]["periode"] == "2026-10" and r["memotong"] == {"id": r["id"], "nominal": 50000, "periode": "2026-10"}
+    tg = {x["username"]: x for x in o.get("/api/tagihan?periode=2026-10").json()["tagihan"]}
+    assert tg["budi"]["jumlah"] == 75000
+    # batal: potongan kembali ke tagihan
+    assert o.post(f"{vp}batal/{r['id']}", json={"alasan": "x"}).status_code == 400
+    b = o.post(f"{vp}batal/{r['id']}", json={"alasan": "salah pelanggan"}).json()
+    assert b["tagihan_kembali"] == "2026-10"
+    tg = {x["username"]: x for x in o.get("/api/tagihan?periode=2026-10").json()["tagihan"]}
+    assert tg["budi"]["jumlah"] == 125000
+    # paket diganti: tagihan dihitung ulang, voucher tetap memotong
+    o.put("/api/data-pelanggan/ani", json={"nama": "Ani", "paket_id": 1, "status": "aktif", "atur_secret": False})
+    tg = {x["username"]: x for x in o.get("/api/tagihan?periode=2026-10").json()["tagihan"]}
+    assert tg["ani"]["jumlah"] == 100000 and "voucher promo" in tg["ani"]["catatan"]
+    # tagihan lunas: voucher yang memotongnya tidak bisa dibatalkan
+    assert o.post(f"/api/tagihan/{tg['budi']['id']}/lunas").status_code == 200
+    v = o.get(vp + "budi").json()
+    pakai = [x for x in v["voucher"] if x["status"] == "dipakai"][0]
+    assert pakai["tagihan_lunas"] and pakai["nominal"] == 25000
+    assert o.post(f"{vp}batal/{pakai['id']}", json={"alasan": "coba batal"}).status_code == 400
+    # portal pelanggan melihat potongan per bulan & voucher yang menunggu
+    o.post(vp + "budi", json={"nominal": 50000})
+    with main.db() as conn:
+        pv = main.voucher_portal(conn, "budi")
+    assert pv["per_periode"] == {"2026-10": 25000} and pv["tersedia"] == [{"nominal": 50000, "catatan": None}]
+    # tagihan dihapus (pelanggan berhenti): voucher kembali tersedia
+    o.post("/api/tagihan/buat?periode=2026-11")
+    tg = {x["username"]: x for x in o.get("/api/tagihan?periode=2026-11").json()["tagihan"]}
+    assert tg["budi"]["jumlah"] == 100000
+    with main.db() as conn:
+        conn.execute("DELETE FROM tagihan WHERE id = ?", (tg["budi"]["id"],))
+        main.terapkan_voucher(conn, "budi")
+        conn.commit()
+    assert o.get(vp + "budi").json()["tersedia"] == 50000
