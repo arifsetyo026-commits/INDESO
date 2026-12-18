@@ -508,6 +508,16 @@ def test_laporan_bulanan_dan_backup(siap):
     main.CONFIG["TELEGRAM_OWNER_CHAT_ID"] = "222222,-1003333333"
     teks = main.susun_laporan_bulanan("2026-10")
     assert "Laporan Keuangan Oktober 2026" in teks and len(teks) < 4096
+    # pemasukan & pengeluaran dirinci per kategori (bukan hanya 3 terbesar)
+    kat = _kat(o)
+    for jenis, nama, jml in (("masuk", "Pendapatan jasa pemasangan", 250000), ("keluar", "Beban listrik", 120000),
+                             ("keluar", "Beban listrik", 30000), ("keluar", "Beban bahan habis pakai (konektor, pigtail, isolasi)", 80000)):
+        assert o.post("/api/keuangan/transaksi", json={"tanggal": "2026-10-15", "jenis": jenis, "kategori_id": kat[nama],
+                                                      "jumlah": jml}).status_code == 200
+    teks = main.susun_laporan_bulanan("2026-10")
+    assert "<b>Pemasukan</b>" in teks and "<b>Pengeluaran</b>" in teks
+    assert "Pendapatan jasa pemasangan: Rp" in teks and "250.000" in teks
+    assert "Beban listrik: Rp" in teks and "(2x)" in teks and "Beban bahan habis pakai" in teks
     main._terkirim.clear()
     main.proses_laporan_bulanan(datetime(2026, 11, 1, 9))
     tujuan = [x["data"].get("chat_id") for x in main._terkirim]
