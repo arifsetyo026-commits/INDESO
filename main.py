@@ -7376,18 +7376,31 @@ def _data_laporan_bulanan(periode: str) -> dict:
             "tn": tn, "ev": ev, "ev_top": ev_top}
 
 
+def _lap_rincian(kategori: list, maks: int = 12) -> list:
+    """Baris '  • Nama: RpX (n×)' per kategori; sisanya digabung supaya pesan Telegram tetap pendek."""
+    L = [f"  • {_esc(k['nama'])}: {_rp(k['total'])}" + (f" ({k['n']}x)" if k.get("n", 0) > 1 else "")
+         for k in kategori[:maks]]
+    sisa = kategori[maks:]
+    if sisa:
+        L.append(f"  • {len(sisa)} kategori lain: {_rp(sum(k['total'] for k in sisa))}")
+    return L
+
+
 def _lap_laba_rugi(r: dict, lalu: dict) -> list:
-    """Laba rugi: pendapatan (langganan & lain), pengeluaran + 3 kategori terbesar, laba bersih, margin."""
-    L = ["<b>Laba rugi</b>"]
-    L.append(f"Pendapatan: <b>{_rp(r['pendapatan'])}</b>{_persen_ubah(r['pendapatan'], lalu['pendapatan'])}")
-    L.append(f"  • Langganan ({r['jumlah_pembayaran']}x bayar): {_rp(r['pendapatan_langganan'])}")
-    if r["pendapatan_lain"]:
-        L.append(f"  • Penerimaan lain: {_rp(r['pendapatan_lain'])}")
-    L.append(f"Pengeluaran: <b>{_rp(r['beban'])}</b>{_persen_ubah(r['beban'], lalu['beban'])}"
+    """Pemasukan & pengeluaran sebulan, dirinci per kategori, lalu laba bersih dan margin."""
+    L = ["<b>Pemasukan</b>"]
+    L.append(f"Total: <b>{_rp(r['pendapatan'])}</b>{_persen_ubah(r['pendapatan'], lalu['pendapatan'])}")
+    masuk = [{"nama": f"Tagihan langganan ({r['jumlah_pembayaran']}x bayar)", "total": r["pendapatan_langganan"]}]
+    masuk += [k for k in r["per_kategori"] if k["jenis"] == "masuk" and k["pengaruh_laba"] and k["total"]]
+    L += _lap_rincian([k for k in masuk if k["total"]] or masuk)
+    L += ["", "<b>Pengeluaran</b>"]
+    L.append(f"Total: <b>{_rp(r['beban'])}</b>{_persen_ubah(r['beban'], lalu['beban'])}"
              + (f" (termasuk kredit {_rp(r['beban_kredit'])})" if r["beban_kredit"] else ""))
-    top = [k for k in r["per_kategori"] if k["jenis"] == "keluar" and k["pengaruh_laba"] and not k.get("aset")][:3]
-    for k in top:
-        L.append(f"  • {_esc(k['nama'])}: {_rp(k['total'])}")
+    keluar = [k for k in r["per_kategori"] if k["jenis"] == "keluar" and k["pengaruh_laba"] and not k.get("aset") and k["total"]]
+    L += _lap_rincian(keluar) if keluar else ["  • Belum ada pengeluaran tercatat."]
+    if r.get("beli_aset"):
+        L.append(f"Pembelian aset (disusutkan, tidak langsung jadi beban): {_rp(r['beli_aset'])}")
+    L.append("")
     ikon = "🟢" if r["laba"] >= 0 else "🔴"
     L.append(f"{ikon} Laba bersih: <b>{_rp(r['laba'])}</b>{_persen_ubah(r['laba'], lalu['laba'])}")
     if r["pendapatan"]:
