@@ -9,7 +9,7 @@ ada yang dikabarkan. Modul ini membaca MikroTik tiap 30 detik (ringan: daftar in
    hidup lagi beserta lamanya. Port yang memang tidak dipakai (tidak pernah running) tidak dikabarkan.
 2. Jumlah PPPoE aktif turun mendadak: turun minimal PPPOE_TURUN_MIN sesi dan 30% dari jumlah tertinggi 3 menit
    terakhir. Dikabarkan sekali, lalu kabar pulih saat jumlahnya kembali ≥90% (dengan titik terendahnya).
-3. Script failover Metro (deploy/mikrotik/failover-metro-v3.rsc), bila terpasang (ada global foPutaran): jalur pindah
+3. Script failover Metro (deploy/mikrotik/failover-metro-v3.1.rsc), bila terpasang (ada global foPutaran): jalur pindah
    ke MyRep / kembali ke Metro, failover ditahan karena MyRep juga mati, script rusak, dan script MACET (foPutaran
    tidak bertambah 3 menit = failover otomatis tidak akan terjadi). Ini pengaman satu-satunya kelemahan failover
    berbasis script dibanding recursive routing: script yang berhenti diam-diam.
